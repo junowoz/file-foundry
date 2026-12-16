@@ -6,7 +6,7 @@ APP_NAME="FileFoundry"
 UPDATER_NAME="FileFoundryUpdater"
 BUNDLE_ID="com.junowoz.filefoundry"
 UPDATER_BUNDLE_ID="com.junowoz.filefoundry.updater"
-VERSION="1.6.0"
+VERSION="1.7.0"
 MIN_SYSTEM_VERSION="14.0"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -66,6 +66,10 @@ cat >"$INFO_PLIST" <<PLIST
   <array>
     <string>arm64</string>
   </array>
+  <key>NSCameraUsageDescription</key>
+  <string>File Foundry shows your camera in a floating window when you turn it on.</string>
+  <key>NSCameraUseContinuityCameraDeviceType</key>
+  <true/>
   <key>NSMicrophoneUsageDescription</key>
   <string>File Foundry uses the microphone to record your voice in meetings you choose to transcribe.</string>
   <key>NSAudioCaptureUsageDescription</key>

@@ -3,7 +3,7 @@ import FileFoundryCore
 import SwiftUI
 
 enum FoundryModule: String, CaseIterable, Identifiable {
-    case home, duplicates, organizer, media, transcribe, secondScreen, cleaner, devServers
+    case home, duplicates, organizer, media, transcribe, secondScreen, floatingCamera, cleaner, devServers
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -13,6 +13,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .media: "Convert & Compress"
         case .transcribe: "Transcribe"
         case .secondScreen: "Second Screen"
+        case .floatingCamera: "Floating Camera"
         case .cleaner: "App Cleaner"
         case .devServers: "Dev Servers"
         }
@@ -25,6 +26,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .media: "arrow.triangle.2.circlepath"
         case .transcribe: "waveform"
         case .secondScreen: "rectangle.on.rectangle"
+        case .floatingCamera: "web.camera"
         case .cleaner: "trash"
         case .devServers: "server.rack"
         }
@@ -38,6 +40,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .media: "Convert and compress video, audio and images, including SVG to PNG."
         case .transcribe: "Record or import meetings and turn them into searchable transcripts."
         case .secondScreen: "Use an Android tablet or phone as a second display."
+        case .floatingCamera: "Show your camera in a floating bubble while you record."
         case .cleaner: "Uninstall apps together with their leftovers, safely."
         case .devServers: "Close development servers that were left running."
         }
@@ -131,6 +134,7 @@ struct FileFoundryRootView: View {
             case .media: MediaToolView(model: mediaModel)
             case .transcribe: TranscribeRootView()
             case .secondScreen: SecondScreenView()
+            case .floatingCamera: FloatingCameraRootView()
             case .cleaner: AppCleanerRootView(model: cleanerModel)
             case .devServers: DevServersRootView(model: devServersModel)
             }

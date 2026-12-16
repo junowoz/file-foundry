@@ -31,6 +31,14 @@ struct DevServersRootView: View {
         } message: {
             Text("This closes it and everything it started. It cannot be undone.")
         }
+        .alert(model.pendingDockerDeletion?.title ?? "Delete?",
+               isPresented: Binding(get: { model.pendingDockerDeletion != nil },
+                                    set: { if !$0 { model.pendingDockerDeletion = nil } })) {
+            Button("Delete", role: .destructive) { model.confirmDockerDeletion() }
+            Button("Cancel", role: .cancel) { model.pendingDockerDeletion = nil }
+        } message: {
+            Text(model.pendingDockerDeletion?.message ?? "")
+        }
     }
 
     private var scheduleRow: some View {
@@ -57,24 +65,43 @@ struct DevServersRootView: View {
         if !model.hasScanned {
             VStack(spacing: RackLayout.m) { ProgressView(); Text("Looking for servers…").foregroundStyle(.secondary) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = model.scanError {
+        } else if let error = model.scanError, !model.dockerHasRows, !dockerFailed {
             RackEmptyState(symbol: "exclamationmark.triangle", title: "Could Not Look for Servers", message: error,
                            primaryTitle: "Try Again", primarySymbol: "arrow.clockwise",
-                           primaryAction: { Task { await model.rescan() } })
-        } else if model.servers.isEmpty {
+                           primaryAction: { Task { await model.rescan() } },
+                           footnote: model.docker == .notRunning ? "Docker is not running." : nil)
+        } else if model.scanError == nil, model.servers.isEmpty, !model.dockerHasRows, !dockerFailed {
             RackEmptyState(symbol: "server.rack", title: "No Forgotten Servers",
-                           message: "No development servers have been left running for over a day.")
+                           message: model.dockerInventory == nil
+                               ? "No development servers have been left running for over a day."
+                               : "No development servers have been left running for over a day, and Docker has nothing unused.",
+                           footnote: model.docker == .notRunning ? "Docker is not running." : nil)
         } else {
             List {
+                if let error = model.scanError {
+                    Section("Servers") {
+                        HStack(spacing: RackLayout.m) {
+                            Text("Servers could not be listed. \(error)").foregroundStyle(.secondary).lineLimit(2)
+                            Spacer(minLength: RackLayout.s)
+                            Button("Try Again") { Task { await model.rescan() } }.controlSize(.small)
+                        }
+                    }
+                }
                 if !model.leftByClaude.isEmpty {
                     Section("Left by Claude Code") { ForEach(model.leftByClaude) { row($0) } }
                 }
                 if !model.inFolders.isEmpty {
                     Section("In Your Folders") { ForEach(model.inFolders) { row($0) } }
                 }
+                DockerSections(model: model)
             }
             .listStyle(.inset)
         }
+    }
+
+    private var dockerFailed: Bool {
+        if case .failed = model.docker { return true }
+        return false
     }
 
     private func row(_ server: ForgottenServer) -> some View {
@@ -99,7 +126,11 @@ struct DevServersRootView: View {
 
     private var statusBar: some View {
         let count = model.servers.count
-        let text = model.message ?? (model.scanning ? "Looking for servers…" : "\(count) \(count == 1 ? "server" : "servers")")
+        var counted = "\(count) \(count == 1 ? "server" : "servers")"
+        if let reclaimable = model.dockerInventory?.reclaimableBytes, reclaimable > 0 {
+            counted += " · \(DockerFormat.size(reclaimable)) reclaimable in Docker"
+        }
+        let text = model.message ?? (model.scanning ? "Looking for servers…" : counted)
         return RackStatusBar(status: text) {
             Button("Close All") { model.closeAllLeftByClaude() }
                 .buttonStyle(.borderedProminent).controlSize(.small)

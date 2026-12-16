@@ -18,7 +18,8 @@ Both apps update themselves. All releases and checksums are on the [Releases pag
 - **Transcribe** transcribes audio, video and recorded meetings with AssemblyAI, with search, summaries and TXT/Markdown/PDF/SRT/VTT export. It can import an existing Meeting Scribe library.
 - **Second Screen** turns an Android tablet or phone into an extra display over USB or Wi-Fi, using a virtual display, hardware HEVC/H.264 encoding and an encrypted, paired connection. Install the Android app from the release on the tablet.
 - **App Cleaner** removes apps together with everything they installed (support files, caches, preferences, containers), finds leftovers of apps that are already gone, clears developer caches, lists app updates (Homebrew, built-in updaters, App Store) and shows free space. Everything goes to the Trash and can be put back from the Removed tab. Apple apps are protected.
-- **Dev Servers** lists development servers (node, wrangler, vite, pocketbase and similar) left running for over 24 hours and closes them on request. An optional daily cleanup closes only the ones started by Claude Code that nothing is connected to.
+- **Floating Camera** shows your camera in a bubble that floats above every window, so you can record the screen with QuickTime or another app. Choose its shape, size and image adjustments, add text, light your face with a ring light around the screen edge, and control it from the menu bar or with global shortcuts. The video is only displayed, never recorded or sent anywhere.
+- **Dev Servers** lists development servers (node, wrangler, vite, pocketbase and similar) left running for over 24 hours and closes them on request. An optional daily cleanup closes only the ones started by Claude Code that nothing is connected to. It also lists unused Docker containers, volumes, images and build cache, and deletes the ones you pick after a confirmation.
 
 ## Privacy and safety
 

@@ -47,6 +47,16 @@ The Dev Servers rack can send SIGTERM, then SIGKILL, to processes. It never acts
 - If the socket list cannot be read, nothing is closed.
 - The daily cleanup is off by default. Turning on "Close forgotten servers every day" writes a launch agent to `~/Library/LaunchAgents/com.junowoz.filefoundry.close-forgotten-servers.plist`, and turning it off deletes it. Closes are logged in `~/Library/Application Support/File Foundry/Dev Servers/history.json` (last 100). Nothing leaves the Mac.
 
+- Docker: the rack only reads Docker when its engine is already running (OrbStack, Docker Desktop or Colima process alive and the active context's local unix socket accepting a connection). It never starts the engine and never uses a remote host. Every command gets that checked socket explicitly. Stopped containers, unused volumes, unused images and build cache are deleted only one confirmed click at a time, after checking again that each is still unused, with `docker rm`, `docker volume rm`, `docker image rm` (no `-f`) and `docker builder prune -f`. The daily cleanup and the command-line path never touch Docker.
+
+## Floating Camera
+
+The camera bubble only displays the live preview of the selected camera. The video is never recorded, saved or sent anywhere, and the microphone is not used. Image adjustments are applied to the preview on this Mac. The camera is off until you turn it on, and the session is stopped, with its input removed, when you hide the bubble or quit, so the camera light goes off. macOS asks for Camera access the first time you turn it on. Screen recorders capture the bubble because its window uses the default sharing type.
+
+- The text, the ring light and the bubble settings are stored in this app's preferences on the Mac and are not sent anywhere.
+- Global shortcuts use Carbon hot keys (`RegisterEventHotKey`). macOS delivers only the key combinations the app registered, so the app needs no Accessibility or Input Monitoring permission and cannot see other key presses. A shortcut that another app or macOS already uses is refused and shown on the Shortcuts tab.
+- "Open at login" is off by default. Turning it on writes a launch agent to `~/Library/LaunchAgents/com.junowoz.filefoundry.login.plist` that opens File Foundry at login with the menu bar item only; turning it off deletes it. It can also be switched off in System Settings > Login Items. Nothing leaves the Mac.
+
 ## Audit Reports
 
 Audit JSON export is local and does not trigger a network request. Reports include full file and folder paths, hashes, and current Keep or Trash selections. Users should treat those paths as potentially sensitive and review the file before sharing it with any external service or LLM.

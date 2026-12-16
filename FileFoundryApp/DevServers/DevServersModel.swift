@@ -11,6 +11,11 @@ final class DevServersModel: ObservableObject {
     @Published private(set) var message: String?
     @Published var pendingManualClose: ForgottenServer?
 
+    /// Docker is scanned with the servers but kept apart: a problem in one never hides the other.
+    @Published private(set) var docker: DockerScanResult = .absent
+    @Published private(set) var dockerDeleting: Set<String> = []
+    @Published var pendingDockerDeletion: DockerDeletion?
+
     @Published private(set) var scheduleOn = false
     @Published private(set) var needsApproval = false
     @Published private(set) var scheduleError: String?
@@ -29,6 +34,7 @@ final class DevServersModel: ObservableObject {
         if clearMessage { message = nil }
         scanning = true
         defer { scanning = false; hasScanned = true }
+        async let dockerScan = DockerCollector.scan()
         do {
             servers = try await DevServerCollector.scan()
             scanError = nil
@@ -36,6 +42,38 @@ final class DevServersModel: ObservableObject {
             servers = []
             scanError = error.localizedDescription
         }
+        docker = await dockerScan
+    }
+
+    // MARK: Docker
+
+    var dockerInventory: DockerInventory? {
+        if case .inventory(let inventory) = docker { return inventory }
+        return nil
+    }
+
+    var dockerHasRows: Bool { !(dockerInventory?.isEmpty ?? true) }
+
+    var anonymousVolumes: [DockerVolume] { (dockerInventory?.volumes ?? []).filter(\.isAnonymous) }
+
+    /// Always asks first: nothing in Docker is deleted without the user confirming what goes.
+    func requestDockerDeletion(_ items: [DockerItem]) {
+        guard !items.isEmpty, dockerDeleting.isEmpty else { return }
+        pendingDockerDeletion = DockerDeletion(items: items)
+    }
+
+    func confirmDockerDeletion() {
+        guard let deletion = pendingDockerDeletion else { return }
+        pendingDockerDeletion = nil
+        Task { await deleteFromDocker(deletion.items) }
+    }
+
+    private func deleteFromDocker(_ items: [DockerItem]) async {
+        dockerDeleting.formUnion(items.map(\.id))
+        let outcomes = await DockerCleaner().remove(items)
+        dockerDeleting.subtract(items.map(\.id))
+        message = DockerCleaner.summary(outcomes)
+        await rescan(clearMessage: false)
     }
 
     // MARK: Close

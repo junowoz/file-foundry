@@ -2,6 +2,18 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.7.0] - 2026-12-16
+
+### Added
+
+- Dev Servers rack also lists Docker things nobody is using (stopped containers, volumes linked to no container, unused images and build cache) and deletes the ones you pick after a confirmation. It only looks when the Docker engine is already running, never starts it, and the daily cleanup never touches Docker.
+- Floating Camera rack: a camera bubble that floats above every window and full-screen app while you record the screen with another app. Choose the camera, a circle, squircle, square or rectangle, the aspect ratio and orientation, and the size, zoom, border and shadow. Drag it anywhere, pull any corner (a grip appears as the pointer gets close) or pinch to resize it, double-click to change the size. It can fade and let clicks through while the pointer is over it.
+- Image adjustments (brightness, contrast, saturation, hue, tint), text on the bubble with its own font, size and colors, and a ring light around the edge of a display with color temperature, brightness, width and softness.
+- Menu bar item and right-click menu to show or hide the camera, the text and the ring light, and to change shape, size, position and camera, mirror the image and open the macOS video effects.
+- Global shortcuts for showing the camera, the text and the ring light, for a larger or smaller bubble and for mirroring. They use Carbon hot keys, so no Accessibility permission is needed, and each one can be changed or cleared on the Shortcuts tab.
+- Optional "Open at login": a launch agent starts File Foundry with the menu bar item only, without a window.
+- The camera is only displayed. File Foundry never records, saves or sends the video, never uses the microphone, and the camera stays off until you turn it on. Quitting the app stops the camera and hides the ring light.
+
 ## [1.6.0] - 2026-12-16
 
 ### Added

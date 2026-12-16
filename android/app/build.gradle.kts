@@ -10,8 +10,8 @@ android {
         applicationId = "com.junowoz.filefoundry.screen"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10600 // major * 10000 + minor * 100 + patch
-        versionName = "1.6.0"
+        versionCode = 10700 // major * 10000 + minor * 100 + patch
+        versionName = "1.7.0"
     }
 
     buildFeatures {
