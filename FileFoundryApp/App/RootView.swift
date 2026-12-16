@@ -3,7 +3,7 @@ import FileFoundryCore
 import SwiftUI
 
 enum FoundryModule: String, CaseIterable, Identifiable {
-    case home, duplicates, organizer, media, transcribe, secondScreen, cleaner
+    case home, duplicates, organizer, media, transcribe, secondScreen, cleaner, devServers
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -14,6 +14,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .transcribe: "Transcribe"
         case .secondScreen: "Second Screen"
         case .cleaner: "App Cleaner"
+        case .devServers: "Dev Servers"
         }
     }
     var symbol: String {
@@ -25,6 +26,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .transcribe: "waveform"
         case .secondScreen: "rectangle.on.rectangle"
         case .cleaner: "trash"
+        case .devServers: "server.rack"
         }
     }
     /// What each rack does, shown on the Home screen.
@@ -37,6 +39,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .transcribe: "Record or import meetings and turn them into searchable transcripts."
         case .secondScreen: "Use an Android tablet or phone as a second display."
         case .cleaner: "Uninstall apps together with their leftovers, safely."
+        case .devServers: "Close development servers that were left running."
         }
     }
 
@@ -84,6 +87,7 @@ struct FileFoundryRootView: View {
     @StateObject private var duplicatesModel = MainViewModel()
     @State private var mediaModel = MediaModel()
     @StateObject private var cleanerModel = AppCleanerModel()
+    @StateObject private var devServersModel = DevServersModel()
     @StateObject private var updateViewModel = AppUpdateViewModel()
     @State private var showUpdater = false
 
@@ -128,6 +132,7 @@ struct FileFoundryRootView: View {
             case .transcribe: TranscribeRootView()
             case .secondScreen: SecondScreenView()
             case .cleaner: AppCleanerRootView(model: cleanerModel)
+            case .devServers: DevServersRootView(model: devServersModel)
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -156,6 +161,7 @@ struct FileFoundryRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fileFoundryShowUpdater)) { _ in
             showUpdater = true
         }
+        .task { await devServersModel.reconcileScheduleAtLaunch() }
         .task {
             // Silent check at launch, then at most once every 24 hours while the app stays open.
             while !Task.isCancelled {

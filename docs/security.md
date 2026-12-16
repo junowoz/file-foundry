@@ -37,6 +37,16 @@ Before a move:
 
 Metadata matches are intentionally outside this action boundary. They receive no automatic removal plan or savings estimate, and UI and service-level guards reject Trash actions until Exact verification succeeds.
 
+## Dev Servers
+
+The Dev Servers rack can send SIGTERM, then SIGKILL, to processes. It never acts on a process unless all of these hold: it belongs to the current user, its parent is launchd (pid 1), it is at least 24 hours old, its executable is a known development runtime (node, npm, npx, pnpm, yarn, bun, deno, workerd, esbuild, pocketbase, python, ruby, php), and its process tree listens on a TCP port. File Foundry and its ancestors are never included.
+
+- A server with an established local connection from outside its tree is "In use" and is never closed.
+- The daily cleanup closes only servers started from a Claude Code folder (`/private/tmp/claude-<uid>/` or `/.claude/worktrees/`). Servers in your own folders are listed and closed only by a click you confirm.
+- Before closing, the list is collected again and the same root process (pid and start time) must still qualify. The start time of every process is checked before each signal, so a reused pid is never signalled, and pid 1 and below are never signalled.
+- If the socket list cannot be read, nothing is closed.
+- The daily cleanup is off by default. Turning on "Close forgotten servers every day" writes a launch agent to `~/Library/LaunchAgents/com.junowoz.filefoundry.close-forgotten-servers.plist`, and turning it off deletes it. Closes are logged in `~/Library/Application Support/File Foundry/Dev Servers/history.json` (last 100). Nothing leaves the Mac.
+
 ## Audit Reports
 
 Audit JSON export is local and does not trigger a network request. Reports include full file and folder paths, hashes, and current Keep or Trash selections. Users should treat those paths as potentially sensitive and review the file before sharing it with any external service or LLM.

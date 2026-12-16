@@ -2,6 +2,14 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.6.0] - 2026-12-16
+
+### Added
+
+- Dev Servers rack: lists development servers (node, wrangler, vite, pocketbase and similar) that were left running for over 24 hours, split into "Left by Claude Code" and "In Your Folders". Each can be closed by hand, and servers in your own folders ask first.
+- Optional daily cleanup at 1:00 PM, off by default. It closes only servers started by Claude Code that have nothing connected, and keeps a history of the last 100 closes.
+- `FileFoundry --close-forgotten-servers` (and `--dry-run`) runs the cleanup without opening a window.
+
 ## [1.5.4] - 2026-11-25
 
 ### Fixed

@@ -7,6 +7,10 @@ import SwiftUI
 struct FileFoundryApp: App {
     @State private var mediaStore = AppStore()
     init() {
+        // Daily background run: no window, runs the cleanup, prints the result and exits.
+        if DevServersCommand.handles(CommandLine.arguments) {
+            exit(DevServersCommand.runBlocking(arguments: CommandLine.arguments))
+        }
         if ProcessInfo.processInfo.environment["FILE_FOUNDRY_VERIFY_FFMPEG"] == "1" {
             let available = ConverterExecutable.probe()
             let path = ConverterExecutable.locate()?.path ?? "none"
