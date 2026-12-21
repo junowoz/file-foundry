@@ -3,6 +3,7 @@ import SwiftUI
 /// Dev Servers rack: development servers that were left running, and the daily cleanup for the ones Claude Code started.
 struct DevServersRootView: View {
     @ObservedObject var model: DevServersModel
+    @State private var confirmingCloseAll = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,6 +31,16 @@ struct DevServersRootView: View {
             Button("Cancel", role: .cancel) { model.pendingManualClose = nil }
         } message: {
             Text("This closes it and everything it started. It cannot be undone.")
+        }
+        .confirmationDialog(
+            "Close \(model.closableAutomatic.count) \(model.closableAutomatic.count == 1 ? "Server" : "Servers")?",
+            isPresented: $confirmingCloseAll,
+            titleVisibility: .visible
+        ) {
+            Button("Close All", role: .destructive) { model.closeAllLeftByClaude() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This closes them and everything they started. It cannot be undone.")
         }
         .alert(model.pendingDockerDeletion?.title ?? "Delete?",
                isPresented: Binding(get: { model.pendingDockerDeletion != nil },
@@ -119,6 +130,7 @@ struct DevServersRootView: View {
                 .frame(minWidth: 64, alignment: .trailing)
             Button("Close") { model.requestClose(server) }
                 .controlSize(.small)
+                .accessibilityLabel("Close \(server.name)")
                 .disabled(server.status == .inUse || model.closing.contains(server.id))
         }
         .padding(.vertical, RackLayout.xs)
@@ -132,7 +144,7 @@ struct DevServersRootView: View {
         }
         let text = model.message ?? (model.scanning ? "Looking for servers…" : counted)
         return RackStatusBar(status: text) {
-            Button("Close All") { model.closeAllLeftByClaude() }
+            Button("Close All") { confirmingCloseAll = true }
                 .buttonStyle(.borderedProminent).controlSize(.small)
                 .disabled(model.closableAutomatic.isEmpty)
                 .help("Closes the servers under Left by Claude Code. It cannot be undone.")

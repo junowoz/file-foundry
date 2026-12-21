@@ -61,7 +61,7 @@ struct TranscribeRootView: View {
                 Button(action: chooseMedia) { Label("Import Files", systemImage: "plus") }
                     .help("Import audio or video files (⌘O)")
                 Button(action: beginRecording) { Label("Record Meeting", systemImage: "record.circle") }
-                    .disabled(store.isBusy || store.isRecording).help("Record system audio and your microphone")
+                    .disabled(store.recordingPhase != .idle).help("Record computer audio and your microphone (⇧⌘R)")
                 Button { showSettings = true } label: { Label("Transcribe Options", systemImage: "gearshape") }
                     .help("Account, transcription and library")
             }
@@ -107,6 +107,8 @@ struct TranscribeRootView: View {
 
     private var statusText: String {
         if store.isBusy { return store.activityText }
+        if store.recordingPhase == .saving { return "Saving recording…" }
+        if store.isRecovering { return "Recovering a recording…" }
         let count = store.meetings.count
         return count == 0 ? "Ready" : (count == 1 ? "1 transcript" : "\(count) transcripts")
     }
@@ -129,9 +131,8 @@ struct TranscribeRootView: View {
     }
 
     private func beginRecording() {
-        guard !store.isBusy, !store.isRecording else { return }
-        if store.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { showSettings = true }
-        else { showRecorder = true }
+        guard store.recordingPhase == .idle else { return }
+        showRecorder = true
     }
 
     private func chooseMedia() {

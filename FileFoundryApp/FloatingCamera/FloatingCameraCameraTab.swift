@@ -89,7 +89,7 @@ struct FloatingCameraCameraTab: View {
         FloatingCameraSliderRow(label: "Faded Opacity", value: $controller.settings.hoverFade.opacity.asDouble,
                                 range: Double(FloatingCameraHoverFade.opacityRange.lowerBound)...Double(FloatingCameraHoverFade.opacityRange.upperBound),
                                 isEnabled: settings.hoverFade.enabled, format: FloatingCameraFormat.percent)
-        FloatingCameraNote(text: "Clicks pass through to the app behind. Hold \u{2318} to move the camera.")
+        FloatingCameraNote(text: "Fades after the pointer rests on it, then clicks pass through. Drag it before it fades, or hold \u{2318}.")
         FloatingCameraRow("Menu Bar", isEnabled: !controller.menuBarItemRequired) {
             Toggle("Show in menu bar", isOn: $controller.settings.showInMenuBar).toggleStyle(.switch).labelsHidden()
         }

@@ -29,7 +29,7 @@ import Testing
     try transcribeMakeTone(at: system, frequency: 440)
     try transcribeMakeTone(at: microphone, frequency: 660)
     let output = directory.appending(path: "mixed.m4a")
-    try await ScribeMediaProcessor.mixAudio(systemURL: system, microphoneURL: microphone, systemOffset: 10, microphoneOffset: 10.1, outputURL: output)
+    try await ScribeMediaProcessor.mixAudio(tracks: [.init(url: system, offset: 10), .init(url: microphone, offset: 10.1, isMicrophone: true)], outputURL: output)
     let asset = AVURLAsset(url: output)
     let tracks = try await asset.loadTracks(withMediaType: .audio)
     let duration = try await asset.load(.duration).seconds
@@ -44,7 +44,7 @@ import Testing
     let microphone = directory.appending(path: "microphone.caf")
     try transcribeMakeTone(at: microphone, frequency: 440)
     let output = directory.appending(path: "mixed.m4a")
-    try await ScribeMediaProcessor.mixAudio(systemURL: nil, microphoneURL: microphone, systemOffset: 0, microphoneOffset: 5, outputURL: output)
+    try await ScribeMediaProcessor.mixAudio(tracks: [.init(url: microphone, offset: 5, isMicrophone: true)], outputURL: output)
     let tracks = try await AVURLAsset(url: output).loadTracks(withMediaType: .audio)
     #expect(tracks.count == 1)
 }

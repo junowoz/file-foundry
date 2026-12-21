@@ -7,13 +7,19 @@ struct FileFoundryMainContent: View {
 
     var body: some View {
         FileFoundryRootView(mediaStore: mediaStore)
-            .frame(minWidth: 760, minHeight: 520)
+            .frame(minWidth: MainWindow.minWidth, minHeight: 520)
     }
 }
 
 /// Brings the main window up. "Open File Foundry" in the camera menu goes through here.
 @MainActor
 enum MainWindow {
+    static let sidebarMin: CGFloat = 200
+    static let sidebarMax: CGFloat = 260
+    /// The widest sidebar plus a rack's own pane and content. Below this the split view squeezes the sidebar
+    /// under its minimum and its rows slide out of view on the left.
+    static let minWidth = sidebarMax + RackLayout.paneMin + RackLayout.contentMin + RackLayout.xl
+
     /// Set when the app was started with `--menu-bar`: that launch has no SwiftUI window scene at all.
     static var menuBarHost: MenuBarModeWindow?
 

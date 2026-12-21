@@ -78,6 +78,8 @@ struct CleanerAppList: View {
                 } label: { Image(systemName: "arrow.up.arrow.down") }
                     .menuStyle(.borderlessButton).fixedSize()
                     .help("Sort apps")
+                    .accessibilityLabel("Sort Apps")
+                    .accessibilityValue(model.sortBySize ? "Size" : "Name")
             }
             .padding(RackLayout.s)
             Divider()

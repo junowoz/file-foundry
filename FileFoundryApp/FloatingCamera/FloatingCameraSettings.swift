@@ -248,6 +248,27 @@ struct FloatingCameraHoverFade: Codable, Equatable, Sendable {
     mutating func normalize() { opacity = clamp(opacity, Self.opacityRange, fallback: 0.3) }
 }
 
+/// Decides when the bubble fades: only after the pointer rested on it for a while, so it can be grabbed right away.
+struct FloatingCameraFadeGate: Equatable {
+    static let dwell: TimeInterval = 1.5
+    private(set) var enteredAt: TimeInterval?
+    private(set) var isFaded = false
+    private var wasHeld = false
+
+    /// `held` is a drag in progress or the Command key: both keep the bubble solid and restart the wait.
+    /// Returns when to check again, or nil when nothing is pending.
+    mutating func update(enabled: Bool, over: Bool, held: Bool, now: TimeInterval) -> TimeInterval? {
+        guard enabled, over else { self = Self(); return nil }
+        guard !held else { enteredAt = now; isFaded = false; wasHeld = true; return nil }
+        // Letting go starts the wait again, however long it was held.
+        let start = wasHeld ? now : enteredAt ?? now
+        wasHeld = false
+        enteredAt = start
+        isFaded = now - start >= Self.dwell
+        return isFaded ? nil : start + Self.dwell - now
+    }
+}
+
 // MARK: - Settings
 
 struct FloatingCameraSettings: Codable, Equatable, Sendable {

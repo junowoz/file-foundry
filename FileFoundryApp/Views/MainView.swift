@@ -8,9 +8,26 @@ struct MainView: View {
     @State private var showTrashConfirmation = false
     @State private var showPreview = false
     @State private var hasAutoOpenedPreview = false
+    @State private var containerWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(viewModel: MainViewModel) { _viewModel = StateObject(wrappedValue: viewModel) }
+
+    private static let inspectorMinWidth: CGFloat = 240
+
+    /// The inspector only sits beside the lists when pane, content and inspector all fit at their minimum widths.
+    /// Until the width is measured it counts as fitting, so the preview never flashes as a sheet.
+    private var inspectorFits: Bool {
+        containerWidth == 0 || containerWidth >= RackLayout.paneMin + RackLayout.contentMin + Self.inspectorMinWidth
+    }
+
+    private var inspectorBinding: Binding<Bool> {
+        Binding(get: { showPreview && inspectorFits }, set: { showPreview = $0 })
+    }
+
+    private var previewSheetBinding: Binding<Bool> {
+        Binding(get: { showPreview && !inspectorFits }, set: { showPreview = $0 })
+    }
 
     private var canStartOver: Bool { viewModel.scanState != .movingToTrash && (!viewModel.folders.isEmpty || viewModel.scanResult != nil) }
 
@@ -26,12 +43,26 @@ struct MainView: View {
                 startScan: { viewModel.startScan() }
             )
             .frame(minWidth: RackLayout.contentMin)
-            .inspector(isPresented: $showPreview) {
+            .inspector(isPresented: inspectorBinding) {
                 FilePreviewView(viewModel: viewModel)
-                    .inspectorColumnWidth(min: 240, ideal: 340, max: 480)
+                    .inspectorColumnWidth(min: Self.inspectorMinWidth, ideal: 340, max: 480)
             }
         }
         BottomSummaryBar(viewModel: viewModel)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+        .sheet(isPresented: previewSheetBinding) {
+            VStack(spacing: 0) {
+                FilePreviewView(viewModel: viewModel)
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Done") { showPreview = false }
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(RackLayout.m)
+            }
+            .frame(minWidth: 420, minHeight: 440)
         }
         .navigationTitle("Duplicate Finder")
         .toolbar {
@@ -68,7 +99,8 @@ struct MainView: View {
                     Label("Preview", systemImage: "sidebar.trailing")
                 }
                 .keyboardShortcut("i", modifiers: [.command, .option])
-                .help("Show or hide the file preview")
+                .help(showPreview ? "Hide the file preview" : "Show the file preview")
+                .accessibilityValue(showPreview ? "On" : "Off")
 
                 Menu {
                     Button {

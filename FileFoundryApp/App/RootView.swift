@@ -88,7 +88,7 @@ struct FileFoundryRootView: View {
     // Rack state lives here, above the detail switch, so a rack keeps scanning, converting and its
     // results while another rack is open. Racks are reset only by their own explicit buttons.
     @StateObject private var duplicatesModel = MainViewModel()
-    @State private var mediaModel = MediaModel()
+    @State private var mediaModel = MediaModel.shared
     @StateObject private var cleanerModel = AppCleanerModel()
     @StateObject private var devServersModel = DevServersModel()
     @StateObject private var updateViewModel = AppUpdateViewModel()
@@ -125,7 +125,7 @@ struct FileFoundryRootView: View {
             }
             .navigationTitle("File Foundry")
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+            .navigationSplitViewColumnWidth(min: MainWindow.sidebarMin, ideal: 220, max: MainWindow.sidebarMax)
         } detail: {
             switch module.wrappedValue {
             case .home: HomeView(open: { module.wrappedValue = $0 })
@@ -182,13 +182,16 @@ struct FileFoundryRootView: View {
 /// Sidebar row: every symbol sits in the same fixed-width column, so the titles line up
 /// and wide symbols never touch the text.
 private struct SidebarRackLabelStyle: LabelStyle {
+    /// Increased on a selected row, where the background is already the accent color.
+    @Environment(\.backgroundProminence) private var prominence
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 8) {
             configuration.icon
                 .font(.system(size: 14, weight: .regular))
                 .imageScale(.medium)
                 .frame(width: 22, alignment: .center)
-                .foregroundStyle(.tint)
+                .foregroundStyle(prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
             configuration.title
                 .lineLimit(1)
         }

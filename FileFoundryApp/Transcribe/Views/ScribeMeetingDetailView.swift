@@ -23,7 +23,7 @@ struct ScribeMeetingDetailView: View {
                 HStack {
                     Label(meeting.errorMessage ?? "The text was kept. Try finishing again.", systemImage: "exclamationmark.triangle")
                     Spacer()
-                    Button("Try Again") { store.retry(meeting) }.disabled(store.isBusy || store.isRecording)
+                    Button("Try Again") { store.retry(meeting) }.disabled(store.isBusy)
                 }.padding(RackLayout.l).background(.quaternary)
             }
             if !meeting.text.isEmpty || meeting.status == .completed {
@@ -202,14 +202,14 @@ struct ScribeMeetingDetailView: View {
                         .font(.headline)
                     Text(error).foregroundStyle(.secondary)
                     Button("Try Summary Again") { store.retrySummary(meeting) }
-                        .disabled(store.isBusy || store.isRecording)
+                        .disabled(store.isBusy)
                 } else if let summary = meeting.summary, !summary.isEmpty {
                     Text(LocalizedStringKey(summary)).textSelection(.enabled)
                 } else {
                     Label("No summary yet", systemImage: "text.alignleft").font(.headline)
                     Text("Generate a summary with decisions and action items using your AssemblyAI account. This feature requires access to the summary model.").foregroundStyle(.secondary)
                     Button("Generate Summary") { store.retrySummary(meeting) }
-                        .disabled(store.isBusy || store.isRecording)
+                        .disabled(store.isBusy)
                 }
             }.font(.system(size: textSize)).lineSpacing(6)
                 .frame(maxWidth: 740, alignment: .leading).padding(RackLayout.xl).frame(maxWidth: .infinity, alignment: .center)
@@ -237,7 +237,7 @@ struct ScribeMeetingDetailView: View {
                 Text(meeting.errorMessage ?? "Try again, or check your connection and API key in Settings.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 480)
                 Button("Try Again") { store.retry(meeting) }
-                    .buttonStyle(.borderedProminent).disabled(store.isBusy || store.isRecording)
+                    .buttonStyle(.borderedProminent).disabled(store.isBusy)
             } else {
                 ProgressView(value: meeting.progress).frame(maxWidth: 300)
                 Text(meeting.status.displayName).font(.title3.bold())

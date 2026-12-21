@@ -51,7 +51,7 @@ struct TranscribeSettingsView: View {
             HStack(spacing: RackLayout.m) {
                 Button("Save Key") { store.savePreferences() }
                 Button("Test Connection") { store.savePreferences(); store.validateAPIKey() }
-                    .disabled(store.isBusy || store.isRecording || !store.hasAPIKey)
+                    .disabled(store.isBusy || !store.hasAPIKey)
                 if store.isBusy { ProgressView().controlSize(.small) }
             }
         } header: { Text("Connect your account") } footer: {
@@ -89,7 +89,7 @@ struct TranscribeSettingsView: View {
     @ViewBuilder private var importButton: some View {
         if let legacy {
             Button(legacyTitle(legacy)) { store.importLegacyLibrary() }
-                .disabled(store.isBusy || store.isRecording)
+                .disabled(store.isBusy)
         } else {
             Text("No Meeting Scribe library found on this Mac.").foregroundStyle(.secondary)
         }

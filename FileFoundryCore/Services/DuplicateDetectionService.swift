@@ -18,8 +18,9 @@ public final class DuplicateDetectionService: @unchecked Sendable {
         self.recommendationService = recommendationService
     }
 
-    public func scan(folders: [URL], options: ScanOptions) async throws -> ScanResult {
+    public func scan(folders: [URL], options: ScanOptions, pauseGate: ScanPauseGate? = nil) async throws -> ScanResult {
         let indexed = try await scanner.scan(folders: folders, options: options)
+        try await pauseGate?.wait()
         var skipped = indexed.skippedFiles
         var groups: [DuplicateGroup] = []
 
@@ -31,18 +32,18 @@ public final class DuplicateDetectionService: @unchecked Sendable {
 
             for (_, sameSizeFiles) in filesBySize {
                 try Task.checkCancellation()
-                let partialCandidates = try partialHashGroups(for: sameSizeFiles, options: options, skipped: &skipped)
+                let partialCandidates = try await partialHashGroups(for: sameSizeFiles, options: options, skipped: &skipped, pauseGate: pauseGate)
 
                 for candidateFiles in partialCandidates {
                     try Task.checkCancellation()
-                    let shaGroups = try shaGroups(for: candidateFiles, skipped: &skipped)
+                    let shaGroups = try await shaGroups(for: candidateFiles, skipped: &skipped, pauseGate: pauseGate)
 
                     for (sha, shaFiles) in shaGroups where shaFiles.count > 1 {
-                        try Task.checkCancellation()
+                        try await pauseGate?.wait()
                         if options.compareMode == .fast {
                             groups.append(group(files: shaFiles, sha256: sha, level: .sha256Match, options: options))
                         } else {
-                            let clusters = try byteConfirmedClusters(shaFiles)
+                            let clusters = try await byteConfirmedClusters(shaFiles, pauseGate: pauseGate)
                             for cluster in clusters where cluster.count > 1 {
                                 groups.append(group(files: cluster, sha256: sha, level: .byteByByteConfirmed, options: options))
                             }
@@ -134,14 +135,16 @@ public final class DuplicateDetectionService: @unchecked Sendable {
     private func partialHashGroups(
         for files: [ScannedFile],
         options: ScanOptions,
-        skipped: inout [ScannedFile]
-    ) throws -> [[ScannedFile]] {
+        skipped: inout [ScannedFile],
+        pauseGate: ScanPauseGate?
+    ) async throws -> [[ScannedFile]] {
         if options.compareMode == .fast {
             return [files]
         }
 
         var hashedFiles: [ScannedFile] = []
         for file in files {
+            try await pauseGate?.wait()
             do {
                 hashedFiles.append(file.with(partialHash: try hashService.partialHash(for: file.url)))
             } catch {
@@ -154,9 +157,10 @@ public final class DuplicateDetectionService: @unchecked Sendable {
             .filter { $0.count > 1 }
     }
 
-    private func shaGroups(for files: [ScannedFile], skipped: inout [ScannedFile]) throws -> [String: [ScannedFile]] {
+    private func shaGroups(for files: [ScannedFile], skipped: inout [ScannedFile], pauseGate: ScanPauseGate?) async throws -> [String: [ScannedFile]] {
         var hashedFiles: [ScannedFile] = []
         for file in files {
+            try await pauseGate?.wait()
             do {
                 hashedFiles.append(file.with(sha256: try hashService.sha256(for: file.url)))
             } catch {
@@ -167,10 +171,11 @@ public final class DuplicateDetectionService: @unchecked Sendable {
             .filter { !$0.key.isEmpty }
     }
 
-    private func byteConfirmedClusters(_ files: [ScannedFile]) throws -> [[ScannedFile]] {
+    private func byteConfirmedClusters(_ files: [ScannedFile], pauseGate: ScanPauseGate?) async throws -> [[ScannedFile]] {
         var clusters: [[ScannedFile]] = []
 
         fileLoop: for file in files {
+            try await pauseGate?.wait()
             for index in clusters.indices {
                 if try byteCompareService.contentsAreEqual(clusters[index][0].url, file.url) {
                     clusters[index].append(file)

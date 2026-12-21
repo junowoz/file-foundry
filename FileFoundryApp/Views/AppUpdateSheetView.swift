@@ -3,6 +3,7 @@ import FileFoundryCore
 import SwiftUI
 
 struct AppUpdateSheetView: View {
+    @State private var blockedByWork = false
     @ObservedObject var viewModel: AppUpdateViewModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AppUpdateViewModel.autoCheckDefaultsKey) private var autoCheckForUpdates = true
@@ -57,6 +58,9 @@ struct AppUpdateSheetView: View {
             // An update found by the background check is already shown; only check when there is nothing to show.
             guard viewModel.availableRelease == nil, !viewModel.isBusy else { return }
             await viewModel.checkForUpdates()
+        }
+        .alert("File Foundry is busy", isPresented: $blockedByWork) { Button("OK") {} } message: {
+            Text("Wait for the recording, transcription or conversion to finish, then choose Restart and Install.")
         }
         .onDisappear {
             if !viewModel.isBusy {
@@ -170,6 +174,11 @@ struct AppUpdateSheetView: View {
     }
 
     private func install(_ stagedUpdate: StagedAppUpdate) async {
+        // Installing quits the app, so it waits for a recording, a transcription or a conversion.
+        guard !TranscribeStore.shared.hasWorkInProgress, !MediaModel.shared.queue.isBusy else {
+            blockedByWork = true
+            return
+        }
         viewModel.markInstalling(stagedUpdate)
         do {
             try await AppUpdateInstaller.launch(stagedUpdate: stagedUpdate)

@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class MediaModel {
+    /// Shared so quitting and updating can see that work is running.
+    static let shared = MediaModel()
     private(set) var queue = MediaQueue()
     var settings: [ContentKind: KindSettings] = [:]
     var outputDirectory: URL?

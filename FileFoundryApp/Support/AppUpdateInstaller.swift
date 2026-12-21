@@ -47,6 +47,9 @@ enum AppUpdateInstaller {
     @MainActor
     static func quitForUpdate() {
         NSApp.terminate(nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { exit(0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            // A recording started meanwhile is being saved; the quit continues by itself afterwards.
+            if TranscribeStore.shared.recordingPhase == .idle { exit(0) }
+        }
     }
 }

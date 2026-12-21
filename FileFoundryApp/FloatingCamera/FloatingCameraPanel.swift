@@ -139,6 +139,8 @@ final class FloatingCameraPanel: NSPanel {
     private var globalMonitor: Any?
     private var flagsLocalMonitor: Any?
     private var flagsGlobalMonitor: Any?
+    private var fadeGate = FloatingCameraFadeGate()
+    private var fadeCheck: DispatchWorkItem?
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -220,13 +222,23 @@ final class FloatingCameraPanel: NSPanel {
 
     @MainActor func stopPointerTracking() {
         for monitor in [globalMonitor, localMonitor, flagsGlobalMonitor, flagsLocalMonitor] { if let monitor { NSEvent.removeMonitor(monitor) } }
+        fadeCheck?.cancel(); fadeCheck = nil
         globalMonitor = nil; localMonitor = nil; flagsGlobalMonitor = nil; flagsLocalMonitor = nil
     }
 
     @MainActor func pointerMoved() {
         let over = hit(atScreenPoint: NSEvent.mouseLocation) != .outside
-        let commandHeld = NSEvent.modifierFlags.contains(.command)
-        let fading = settings.hoverFade.enabled && over && !commandHeld
+        let held = NSEvent.modifierFlags.contains(.command) || cameraView.isDragging
+        let wait = fadeGate.update(enabled: settings.hoverFade.enabled, over: over, held: held, now: ProcessInfo.processInfo.systemUptime)
+        fadeCheck?.cancel()
+        fadeCheck = nil
+        // A resting pointer sends no events, so look again when the wait is over.
+        if let wait {
+            let check = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.pointerMoved() } }
+            fadeCheck = check
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.02, execute: check)
+        }
+        let fading = fadeGate.isFaded
         ignoresMouseEvents = !over || fading
         let mouse = NSEvent.mouseLocation
         cameraView.updateGrip(at: fading ? nil : CGPoint(x: mouse.x - frame.minX, y: mouse.y - frame.minY))
@@ -268,6 +280,7 @@ final class FloatingCameraView: NSView {
     }
     private var drag: Drag?
     private var dragged = false
+    var isDragging: Bool { drag != nil }
 
     init(camera: any FloatingCameraSessionControlling) {
         self.camera = camera
@@ -609,6 +622,7 @@ final class FloatingCameraView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard let panel, drag != nil else { return }
+        panel.pointerMoved()
         drag = nil
         panel.pointerMoved()
         // A plain click must not turn a corner position into a custom one.

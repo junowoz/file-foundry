@@ -327,6 +327,7 @@ private struct PermissionsCard: View {
 
 private struct PairedDevicesCard: View {
     let controller: SecondScreenController
+    @State private var deviceToForget: SSPairedDevice?
 
     var body: some View {
         Card("Paired Tablets") {
@@ -349,11 +350,23 @@ private struct PairedDevicesCard: View {
                             }
                         }
                         Spacer()
-                        Button("Forget", role: .destructive) { controller.forget(device) }
+                        Button("Forget", role: .destructive) { deviceToForget = device }
+                            .accessibilityLabel("Forget \(device.name)")
                     }
                     if device.id != controller.pairedDevices.last?.id { Divider() }
                 }
             }
+        }
+        .confirmationDialog(
+            "Forget \(deviceToForget?.name ?? "this tablet")?",
+            isPresented: Binding(get: { deviceToForget != nil }, set: { if !$0 { deviceToForget = nil } }),
+            titleVisibility: .visible,
+            presenting: deviceToForget
+        ) { device in
+            Button("Forget", role: .destructive) { controller.forget(device) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It will need to be paired again before it can connect.")
         }
     }
 }

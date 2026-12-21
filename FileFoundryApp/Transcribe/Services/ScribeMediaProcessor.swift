@@ -55,51 +55,70 @@ enum ScribeMediaProcessor {
         return outputURL
     }
 
-    static func mixAudio(systemURL: URL?, microphoneURL: URL?, systemOffset: Double, microphoneOffset: Double, outputURL: URL) async throws {
-        let composition = AVMutableComposition()
-        let sources = [(systemURL, systemOffset), (microphoneURL, microphoneOffset)].compactMap { url, offset in url.map { ($0, offset) } }
-        let earliest = sources.map(\.1).min() ?? 0
-        var parameters: [AVMutableAudioMixInputParameters] = []
-        for (url, offset) in sources {
-            let asset = AVURLAsset(url: url)
-            guard let sourceTrack = try await asset.loadTracks(withMediaType: .audio).first,
-                  let targetTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
-            let duration = try await asset.load(.duration)
-            try targetTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: sourceTrack, at: CMTime(seconds: max(0, offset - earliest), preferredTimescale: 48_000))
-            let input = AVMutableAudioMixInputParameters(track: targetTrack)
-            input.setVolume(sources.count > 1 ? 0.72 : 1, at: .zero)
-            parameters.append(input)
-        }
-        guard !parameters.isEmpty, let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else { throw MediaError.cannotExport }
-        try? FileManager.default.removeItem(at: outputURL)
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = parameters
-        exporter.audioMix = mix
-        exporter.outputURL = outputURL
-        exporter.outputFileType = .m4a
-        await exporter.export()
-        guard exporter.status == .completed else { throw exporter.error ?? MediaError.cannotExport }
+    struct AudioTrack: Sendable {
+        var url: URL
+        /// Start time in seconds on a clock shared by all tracks.
+        var offset: Double
+        var isMicrophone = false
     }
 
-    static func combineVideo(_ videoURL: URL, audioURL: URL, audioOffset: Double = 0, outputURL: URL) async throws {
-        let videoAsset = AVURLAsset(url: videoURL)
-        let audioAsset = AVURLAsset(url: audioURL)
+    /// Mixes every track into one M4A, each at its own start time.
+    static func mixAudio(tracks: [AudioTrack], outputURL: URL) async throws {
         let composition = AVMutableComposition()
-        guard let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first,
-              let targetVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+        let earliest = tracks.map(\.offset).min() ?? 0
+        // Two sources can add up past full scale; pieces of the same source never overlap.
+        let volume: Float = Set(tracks.map(\.isMicrophone)).count > 1 ? 0.72 : 1
+        var parameters: [AVMutableAudioMixInputParameters] = []
+        for track in tracks {
+            let asset = AVURLAsset(url: track.url)
+            defer { withExtendedLifetime(asset) {} }
+            guard let sourceTrack = try await asset.loadTracks(withMediaType: .audio).first,
+                  let targetTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
+            let range = try await sourceTrack.load(.timeRange)
+            try targetTrack.insertTimeRange(range, of: sourceTrack, at: CMTime(seconds: max(0, track.offset - earliest), preferredTimescale: 48_000))
+            let input = AVMutableAudioMixInputParameters(track: targetTrack)
+            input.setVolume(volume, at: .zero)
+            parameters.append(input)
+        }
+        guard !parameters.isEmpty else { throw MediaError.noAudio }
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = parameters
+        try await export(composition, preset: AVAssetExportPresetAppleM4A, type: .m4a, to: outputURL, audioMix: mix)
+    }
+
+    /// Puts the mixed audio under the screen video. The picture is copied, not encoded again, when the pieces allow it.
+    static func combineVideo(_ pieces: [(url: URL, offset: Double)], audioURL: URL, audioOffset: Double, outputURL: URL) async throws {
+        let composition = AVMutableComposition()
+        let audioAsset = AVURLAsset(url: audioURL)
+        defer { withExtendedLifetime(audioAsset) {} }
+        guard let targetVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
               let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first,
               let targetAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw MediaError.cannotExport }
-        let videoDuration = try await videoAsset.load(.duration)
-        let audioDuration = try await audioAsset.load(.duration)
-        try targetVideo.insertTimeRange(CMTimeRange(start: .zero, duration: videoDuration), of: sourceVideo, at: .zero)
-        let offset = CMTime(seconds: max(0, audioOffset), preferredTimescale: 48_000)
-        let available = max(.zero, CMTimeSubtract(videoDuration, offset))
-        try targetAudio.insertTimeRange(CMTimeRange(start: .zero, duration: min(available, audioDuration)), of: sourceAudio, at: offset)
-        targetVideo.preferredTransform = try await sourceVideo.load(.preferredTransform)
-        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else { throw MediaError.cannotExport }
+        let start = min(audioOffset, pieces.map(\.offset).min() ?? audioOffset)
+        // An empty composition track reports an unusable end time, so the end is tracked here.
+        var end = CMTime.zero
+        for piece in pieces.sorted(by: { $0.offset < $1.offset }) {
+            // A track doesn't keep its asset alive; without this reference the insert below fails.
+            let asset = AVURLAsset(url: piece.url)
+            defer { withExtendedLifetime(asset) {} }
+            guard let source = try await asset.loadTracks(withMediaType: .video).first else { continue }
+            let range = try await source.load(.timeRange)
+            let at = max(CMTime(seconds: piece.offset - start, preferredTimescale: 48_000), end)
+            try targetVideo.insertTimeRange(range, of: source, at: at)
+            end = at + range.duration
+        }
+        try targetAudio.insertTimeRange(CMTimeRange(start: .zero, duration: try await audioAsset.load(.duration)), of: sourceAudio,
+                                        at: CMTime(seconds: audioOffset - start, preferredTimescale: 48_000))
+        do { try await export(composition, preset: AVAssetExportPresetPassthrough, type: .mov, to: outputURL) }
+        catch { try await export(composition, preset: AVAssetExportPresetHighestQuality, type: .mov, to: outputURL) }
+    }
+
+    private static func export(_ asset: AVAsset, preset: String, type: AVFileType, to outputURL: URL, audioMix: AVAudioMix? = nil) async throws {
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: preset) else { throw MediaError.cannotExport }
         try? FileManager.default.removeItem(at: outputURL)
+        exporter.audioMix = audioMix
         exporter.outputURL = outputURL
-        exporter.outputFileType = .mov
+        exporter.outputFileType = type
         await exporter.export()
         guard exporter.status == .completed else { throw exporter.error ?? MediaError.cannotExport }
     }

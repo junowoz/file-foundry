@@ -61,6 +61,14 @@ enum ToolError: LocalizedError {
 
 /// Runs an executable directly (never through a shell). Arguments are passed as an array.
 enum ProcessRunner {
+    private static let registry = ProcessRegistry()
+
+    /// Stops every child process still running: SIGTERM, then SIGKILL after a short wait (about 1 s in total).
+    /// Synchronous and safe to call while the app quits.
+    static func terminateAll() {
+        registry.terminateAll()
+    }
+
     static func run(
         _ executable: URL,
         _ arguments: [String],
@@ -90,6 +98,7 @@ enum ProcessRunner {
         let status: Int32 = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
                 process.terminationHandler = { finished in
+                    registry.remove(finished)
                     continuation.resume(returning: finished.terminationStatus)
                 }
                 do { try process.run() } catch {
@@ -97,6 +106,7 @@ enum ProcessRunner {
                     continuation.resume(throwing: error)
                     return
                 }
+                registry.add(process)
                 if !handle.attach(process) { process.terminate() }
             }
         } onCancel: {
@@ -105,6 +115,39 @@ enum ProcessRunner {
         await outReader.value
         await errReader.value
         return ProcessOutcome(status: status, cancelled: handle.isCancelled, stderrTail: tail.text)
+    }
+}
+
+/// Thread-safe set of running child processes.
+private final class ProcessRegistry: @unchecked Sendable {
+    private let lock = NSLock()
+    private var processes: [ObjectIdentifier: Process] = [:]
+
+    func add(_ process: Process) {
+        lock.withLock { processes[ObjectIdentifier(process)] = process }
+    }
+
+    func remove(_ process: Process) {
+        lock.withLock { _ = processes.removeValue(forKey: ObjectIdentifier(process)) }
+    }
+
+    func terminateAll() {
+        let running = lock.withLock { Array(processes.values) }.filter(\.isRunning)
+        guard !running.isEmpty else { return }
+        for process in running { process.terminate() }
+        if !Self.waitUntilStopped(running, seconds: 0.6) {
+            for process in running where process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            _ = Self.waitUntilStopped(running, seconds: 0.3)
+        }
+    }
+
+    private static func waitUntilStopped(_ processes: [Process], seconds: Double) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while processes.contains(where: \.isRunning) {
+            if Date() >= deadline { return false }
+            usleep(20_000)
+        }
+        return true
     }
 }
 

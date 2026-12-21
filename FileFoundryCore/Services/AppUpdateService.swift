@@ -119,7 +119,7 @@ public final class AppUpdateService: @unchecked Sendable {
             let checksumData = try await data(from: release.checksumURL)
             try validatePackage(at: packageURL, checksumData: checksumData)
 
-            let appBundleURL = try copyAppBundle(fromDiskImage: packageURL, mountPoint: mountDirectory, to: extractedDirectory)
+            let appBundleURL = try await copyAppBundle(fromDiskImage: packageURL, mountPoint: mountDirectory, to: extractedDirectory)
             try validateAppBundle(appBundleURL, expectedVersion: release.version)
             return StagedAppUpdate(
                 release: release,
@@ -149,14 +149,18 @@ public final class AppUpdateService: @unchecked Sendable {
         let temporaryDirectory = fileManager.temporaryDirectory
         let contents = try fileManager.contentsOfDirectory(
             at: temporaryDirectory,
-            includingPropertiesForKeys: nil,
+            includingPropertiesForKeys: [.contentModificationDateKey],
             options: [.skipsHiddenFiles]
         )
 
-        for url in contents where isFileFoundryTemporaryDirectory(url) {
+        for url in contents where isRemovableTemporaryItem(url) {
             try? fileManager.removeItem(at: url)
         }
     }
+
+    /// Backups of the previous app are the only copy if an update failed halfway, so they are only
+    /// removed once they are old enough that nobody is still recovering from them.
+    static let previousBackupRetention: TimeInterval = 7 * 24 * 60 * 60
 
     private func download(_ url: URL, to destinationURL: URL) async throws {
         var request = URLRequest(url: url)
@@ -190,31 +194,40 @@ public final class AppUpdateService: @unchecked Sendable {
     }
 
     /// Mounts the verified disk image read-only, copies FileFoundry.app out with ditto and always detaches.
-    private func copyAppBundle(fromDiskImage imageURL: URL, mountPoint: URL, to destinationDirectory: URL) throws -> URL {
+    private func copyAppBundle(fromDiskImage imageURL: URL, mountPoint: URL, to destinationDirectory: URL) async throws -> URL {
         try fileManager.createDirectory(at: mountPoint, withIntermediateDirectories: true)
-        try runProcess(
+        try await runProcess(
             executableURL: URL(fileURLWithPath: "/usr/bin/hdiutil"),
             arguments: ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mountPoint.path, imageURL.path]
         )
-        defer { detach(mountPoint) }
+        do {
+            let appBundleURL = try await copyApp(from: mountPoint, to: destinationDirectory)
+            await detach(mountPoint)
+            return appBundleURL
+        } catch {
+            await detach(mountPoint)
+            throw error
+        }
+    }
 
+    private func copyApp(from mountPoint: URL, to destinationDirectory: URL) async throws -> URL {
         let sourceURL = mountPoint.appendingPathComponent("FileFoundry.app", isDirectory: true)
         guard fileManager.fileExists(atPath: sourceURL.path) else {
             throw AppUpdateError.invalidAppBundle("FileFoundry.app was not found in the disk image.")
         }
 
         let appBundleURL = destinationDirectory.appendingPathComponent("FileFoundry.app", isDirectory: true)
-        try runProcess(
+        try await runProcess(
             executableURL: URL(fileURLWithPath: "/usr/bin/ditto"),
             arguments: [sourceURL.path, appBundleURL.path]
         )
         return appBundleURL
     }
 
-    private func detach(_ mountPoint: URL) {
+    private func detach(_ mountPoint: URL) async {
         let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        if (try? runProcess(executableURL: hdiutil, arguments: ["detach", mountPoint.path])) == nil {
-            _ = try? runProcess(executableURL: hdiutil, arguments: ["detach", "-force", mountPoint.path])
+        if (try? await runProcess(executableURL: hdiutil, arguments: ["detach", mountPoint.path])) == nil {
+            _ = try? await runProcess(executableURL: hdiutil, arguments: ["detach", "-force", mountPoint.path])
         }
     }
 
@@ -226,8 +239,17 @@ public final class AppUpdateService: @unchecked Sendable {
         )
     }
 
+    /// Runs the tool on a background queue so the cooperative thread pool is never blocked.
     @discardableResult
-    private func runProcess(executableURL: URL, arguments: [String]) throws -> String {
+    private func runProcess(executableURL: URL, arguments: [String]) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result { try Self.runBlocking(executableURL: executableURL, arguments: arguments) })
+            }
+        }
+    }
+
+    private static func runBlocking(executableURL: URL, arguments: [String]) throws -> String {
         let process = Process()
         process.executableURL = executableURL
         process.arguments = arguments
@@ -237,9 +259,11 @@ public final class AppUpdateService: @unchecked Sendable {
         process.standardError = outputPipe
 
         try process.run()
+        // Drain before waiting: a child that fills the pipe buffer would otherwise never exit.
+        let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
-        let output = String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let output = String(data: data, encoding: .utf8) ?? ""
         guard process.terminationStatus == 0 else {
             throw AppUpdateError.commandFailed(
                 command: ([executableURL.path] + arguments).joined(separator: " "),
@@ -249,9 +273,13 @@ public final class AppUpdateService: @unchecked Sendable {
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func isFileFoundryTemporaryDirectory(_ url: URL) -> Bool {
+    private func isRemovableTemporaryItem(_ url: URL) -> Bool {
         let name = url.lastPathComponent
-        return name.hasPrefix("FileFoundryUpdate-") || name.hasPrefix("FileFoundryPrevious-")
+        if name.hasPrefix("FileFoundryUpdate-") { return true }
+        guard name.hasPrefix("FileFoundryPrevious-") else { return false }
+        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        guard let modified else { return false }
+        return Date().timeIntervalSince(modified) > Self.previousBackupRetention
     }
 }
 

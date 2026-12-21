@@ -157,6 +157,74 @@ final class MainViewModelTests: XCTestCase {
         }
     }
 
+    func testPauseHoldsScanUntilResume() async throws {
+        do {
+            let directory = try makeScanDirectory(files: ["a.wav", "b.wav", "c.wav"])
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let viewModel = makeViewModel()
+            viewModel.folders = [directory]
+
+            viewModel.startScan()
+            viewModel.pauseScan()
+            XCTAssertEqual(viewModel.scanState, .paused)
+
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertEqual(viewModel.scanState, .paused)
+            XCTAssertNil(viewModel.scanResult)
+
+            viewModel.resumeScan()
+            try await waitUntil { viewModel.scanState == .finished }
+            XCTAssertEqual(viewModel.duplicateGroups.count, 1)
+        }
+    }
+
+    func testCancelWhilePausedEndsScan() async throws {
+        do {
+            let directory = try makeScanDirectory(files: ["a.wav", "b.wav"])
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let viewModel = makeViewModel()
+            viewModel.folders = [directory]
+
+            viewModel.startScan()
+            viewModel.pauseScan()
+            try await Task.sleep(nanoseconds: 100_000_000)
+            viewModel.cancelScan()
+
+            try await Task.sleep(nanoseconds: 200_000_000)
+            XCTAssertEqual(viewModel.scanState, .cancelled)
+            XCTAssertNil(viewModel.scanResult)
+        }
+    }
+
+    func testPauseGateWaiterThrowsWhenCancelled() async throws {
+        let gate = ScanPauseGate()
+        gate.pause()
+        let task = Task { try await gate.wait() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        task.cancel()
+        do {
+            try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {}
+    }
+
+    private func makeScanDirectory(files: [String]) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FileFoundryCoreTests", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for name in files { try writeFile(directory, name, makeData("same")) }
+        return directory
+    }
+
+    private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() > deadline { XCTFail("Timed out"); return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
     private func makeViewModel() -> MainViewModel {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         return MainViewModel(appSettingsService: AppSettingsService(defaults: defaults))

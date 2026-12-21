@@ -116,15 +116,19 @@ struct RackSectionHeader: View {
 }
 
 extension NSSavePanel {
-    /// Shows the panel attached to the current window, so the rest of the app keeps working.
-    /// Works for NSOpenPanel too. Falls back to a modal panel only when there is no window.
+    /// Shows the panel attached to a window, so the rest of the app keeps working.
+    /// Works for NSOpenPanel too. Never runs modally: if no window can take a sheet, completes with false.
     @MainActor
     func presentAsSheet(_ completion: @escaping (Bool) -> Void) {
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow, attachedSheet(of: window) == nil {
-            beginSheetModal(for: window) { completion($0 == .OK) }
-        } else {
-            completion(runModal() == .OK)
+        let candidates = [NSApp.keyWindow, NSApp.mainWindow] + NSApp.windows
+        let host = candidates.compactMap { $0 }.first { window in
+            window.isVisible && !window.isMiniaturized && window.canBecomeMain && attachedSheet(of: window) == nil
         }
+        guard let host else {
+            completion(false)
+            return
+        }
+        beginSheetModal(for: host) { completion($0 == .OK) }
     }
 
     private func attachedSheet(of window: NSWindow) -> NSWindow? { window.attachedSheet }

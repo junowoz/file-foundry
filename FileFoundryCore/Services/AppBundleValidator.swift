@@ -62,15 +62,32 @@ public enum AppBundleValidator {
             guard teamIdentifier(of: staticCode) == runningTeam else {
                 throw AppUpdateError.invalidAppBundle("The update is signed by a different developer than the installed app.")
             }
+        } else if let runningCertificate = runningStaticCode().flatMap(leafCertificate(of:)) {
+            // Without a Team ID, pin the certificate itself. The same certificate also keeps the macOS permissions
+            // (screen recording, camera, microphone) across updates; an ad-hoc build would lose them.
+            guard leafCertificate(of: staticCode) == runningCertificate else {
+                throw AppUpdateError.invalidAppBundle("The update is signed with a different certificate than the installed app.")
+            }
         }
     }
 
-    private static func runningTeamIdentifier() -> String? {
+    private static func runningTeamIdentifier() -> String? { runningStaticCode().flatMap(teamIdentifier(of:)) }
+
+    private static func runningStaticCode() -> SecStaticCode? {
         var selfCode: SecCode?
         guard SecCodeCopySelf(SecCSFlags(), &selfCode) == errSecSuccess, let selfCode else { return nil }
         var staticCode: SecStaticCode?
         guard SecCodeCopyStaticCode(selfCode, SecCSFlags(), &staticCode) == errSecSuccess, let staticCode else { return nil }
-        return teamIdentifier(of: staticCode)
+        return staticCode
+    }
+
+    /// nil for ad-hoc and unsigned code.
+    private static func leafCertificate(of code: SecStaticCode) -> Data? {
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let certificates = (info as? [String: Any])?[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certificates.first else { return nil }
+        return SecCertificateCopyData(leaf) as Data
     }
 
     private static func teamIdentifier(of code: SecStaticCode) -> String? {

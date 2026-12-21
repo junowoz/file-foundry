@@ -7,8 +7,7 @@ final class TranscribeStore: ObservableObject {
     @Published var selection: UUID?
     @Published var settings: TranscriptionSettings
     @Published var apiKey: String
-    @Published var isRecording = false
-    @Published var recordingElapsed: TimeInterval = 0
+    @Published private(set) var recordingPhase = RecordingPhase.idle
     @Published var isBusy = false
     @Published var activityText = ""
     @Published var alertMessage: String?
@@ -19,9 +18,16 @@ final class TranscribeStore: ObservableObject {
     /// Meetings whose resume job is queued but has not started; marked cancelled if the queue is cleared.
     private var queuedMeetingIDs: Set<UUID> = []
 
+    enum RecordingPhase { case idle, starting, recording, saving }
+    /// Elapsed time and levels, apart from the store: they change several times a second and must not redraw the library.
+    let meter = ScribeRecordingMeter()
     private let recordingService = ScribeRecordingService()
     private var recordingTimer: Timer?
-    private var recordingStartedAt: Date?
+    private var recordingTask: Task<Void, Never>?
+    private let recordingsFolder: URL
+    /// The folder being recorded or saved; recovery must leave it alone.
+    private var liveDirectory: URL?
+    @Published private(set) var isRecovering = false
     private var activeTask: Task<Void, Never>?
     private let fileManager = FileManager.default
     private let storageDirectory: URL?
@@ -52,8 +58,10 @@ final class TranscribeStore: ObservableObject {
 
     init(storageDirectory: URL? = nil, apiKeyOverride: String? = nil, resumePending: Bool = true,
          defaults: UserDefaults = .standard, deferLoading: Bool = false,
+         recordingsFolder: URL = ScribeRecordingFinalizer.recordingsFolder(),
          trashItem: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
         self.trashItem = trashItem
+        self.recordingsFolder = recordingsFolder
         self.storageDirectory = storageDirectory
         self.defaults = defaults
         self.resumePending = resumePending
@@ -61,9 +69,7 @@ final class TranscribeStore: ObservableObject {
         if let data = defaults.data(forKey: Self.settingsKey),
            let value = try? JSONDecoder().decode(TranscriptionSettings.self, from: data) { settings = value }
         else { settings = TranscriptionSettings() }
-        recordingService.onCaptureError = { [weak self] error in
-            Task { @MainActor in self?.handleCaptureError(error) }
-        }
+        recordingService.onStoppedByUser = { [weak self] in self?.stopRecording() }
         if !deferLoading {
             isKeyLoaded = true
             loadMeetings()
@@ -81,6 +87,7 @@ final class TranscribeStore: ObservableObject {
         }.value
         apply(loaded: result)
         finishLoading()
+        recoverUnfinishedRecordings()
         await refreshLegacyOffer()
         // Never block the library on the Keychain: a pending macOS prompt used to leave the rack empty.
         let key = await Task.detached(priority: .userInitiated) { ScribeKeychainStore.loadAPIKey() }.value
@@ -122,6 +129,8 @@ final class TranscribeStore: ObservableObject {
     private func resumePendingJobs() {
         if resumePending, hasAPIKey, !didResumePending {
             didResumePending = true
+            // Recordings saved while the app was quitting, or still queued when it closed.
+            for waiting in meetings where waiting.status == .ready && fileManager.fileExists(atPath: waiting.sourcePath) { retry(waiting) }
             for pending in meetings where [.transcribing, .summarizing].contains(pending.status) {
                 if pending.status == .summarizing, !pending.text.isEmpty {
                     retrySummary(pending)
@@ -132,8 +141,10 @@ final class TranscribeStore: ObservableObject {
         }
     }
 
+    var isRecording: Bool { recordingPhase == .recording }
+
     /// True while a recording, a transcription or a queued job is running. Use it to confirm quitting.
-    var hasWorkInProgress: Bool { isBusy || isRecording || queuedCount > 0 || importState.isRunning }
+    var hasWorkInProgress: Bool { isBusy || recordingPhase != .idle || isRecovering || queuedCount > 0 || importState.isRunning }
 
     struct Notice: Equatable, Identifiable { let id = UUID(); let text: String }
     struct RemovalResult: Equatable {
@@ -165,7 +176,7 @@ final class TranscribeStore: ObservableObject {
     /// When the app is idle, a meeting stuck in an in-flight status (e.g. after a crash) can still be removed.
     func canDelete(_ meeting: Meeting) -> Bool {
         guard activeMeetingID != meeting.id else { return false }
-        return !(Self.isInFlight(meeting.status) && (isBusy || isRecording || queuedCount > 0))
+        return !(Self.isInFlight(meeting.status) && (isBusy || queuedCount > 0))
     }
 
     /// True only for a real (non-symlink) directory strictly inside meetingsRoot.
@@ -225,7 +236,7 @@ final class TranscribeStore: ObservableObject {
     }
 
     func importLegacyLibrary() {
-        guard !importState.isRunning, !isBusy, !isRecording, historyIsReadable else { return }
+        guard !importState.isRunning, !isBusy, recordingPhase == .idle, historyIsReadable else { return }
         importState = .running(progress: 0)
         let destination = libraryDirectory
         let cancelFlag = CancelFlag()
@@ -290,11 +301,12 @@ final class TranscribeStore: ObservableObject {
             try ScribeKeychainStore.saveAPIKey(apiKey)
             defaults.set(true, forKey: "transcribe.keychain-migration-complete")
             saveSettings()
+            resumePendingJobs()
         } catch { alertMessage = error.localizedDescription }
     }
 
     func validateAPIKey() {
-        guard requireAPIKey(), !isBusy, !isRecording else { return }
+        guard requireAPIKey(), !isBusy else { return }
         isBusy = true; activityText = "Checking key…"
         activeTask = Task {
             defer { isBusy = false; activityText = ""; activeTask = nil; startNextJob() }
@@ -346,7 +358,7 @@ final class TranscribeStore: ObservableObject {
     }
 
     private func startNextJob() {
-        guard activeTask == nil, !isBusy, !isRecording, !pendingJobs.isEmpty else { return }
+        guard activeTask == nil, !isBusy, !pendingJobs.isEmpty else { return }
         let job = pendingJobs.removeFirst()
         queuedCount = pendingJobs.count
         isBusy = true
@@ -360,42 +372,99 @@ final class TranscribeStore: ObservableObject {
         }
     }
 
-    func startRecording(includeMicrophone: Bool, recordScreen: Bool) {
-        guard !isRecording, !isBusy, !importState.isRunning, historyIsReadable, requireAPIKey() else { return }
-        let title = "Meeting \(Date().formatted(date: .abbreviated, time: .shortened))"
+    // MARK: Recording
+    //
+    // Recording is independent of the transcription queue, the API key and the library import: a meeting can always
+    // be recorded, and the file is saved before anything is sent.
+
+    func startRecording(includeMicrophone: Bool, computerAudio: Bool = true, recordScreen: Bool = false) {
+        guard recordingPhase == .idle else { return }
+        recordingPhase = .starting
+        meter.reset(computer: computerAudio, microphone: includeMicrophone)
+        let title = ScribeRecordingFinalizer.title(for: Date())
         let directory = makeMeetingDirectory(title: title)
-        isBusy = true; activityText = "Requesting permissions…"
-        activeTask = Task {
-            defer { activeMeetingID = nil; activeTask = nil; startNextJob() }
+        liveDirectory = directory
+        recordingTask = Task {
             do {
-                try await recordingService.start(in: directory, includeMicrophone: includeMicrophone, recordScreen: recordScreen)
-                try Task.checkCancellation()
-                isRecording = true; isBusy = false; activityText = ""
-                recordingStartedAt = Date(); recordingElapsed = 0
-                recordingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                    Task { @MainActor in self?.recordingElapsed = Date().timeIntervalSince(self?.recordingStartedAt ?? Date()) }
+                try await recordingService.start(in: directory, title: title, computerAudio: computerAudio, microphone: includeMicrophone, screen: recordScreen)
+                recordingPhase = .recording
+                let started = Date()
+                let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.meter.update(elapsed: Date().timeIntervalSince(started), status: self.recordingService.tick())
+                    }
                 }
-            } catch is CancellationError {
-                await recordingService.cancel(); isBusy = false; activityText = ""
-            } catch { isBusy = false; activityText = ""; alertMessage = error.localizedDescription }
+                // Common modes keep it running while a menu or a slider is tracking.
+                RunLoop.main.add(timer, forMode: .common)
+                recordingTimer = timer
+                RecordingMenuBarItem.shared.show(store: self)
+            } catch {
+                recordingPhase = .idle
+                liveDirectory = nil
+                alertMessage = error.localizedDescription
+            }
         }
     }
 
     func stopRecording() {
-        guard isRecording else { return }
-        isRecording = false; recordingTimer?.invalidate(); recordingTimer = nil
-        isBusy = true; activityText = "Finishing and mixing audio…"
-        activeTask = Task {
-            defer { activeMeetingID = nil; activeTask = nil; startNextJob() }
-            do {
-                let result = try await recordingService.stop()
-                try Task.checkCancellation()
-                isBusy = false; activityText = ""
-                await createAndTranscribe(sourceURL: result.audioURL, suggestedTitle: "Meeting \(Date().formatted(date: .abbreviated, time: .shortened))", existingDirectory: result.audioURL.deletingLastPathComponent(), duration: result.duration)
-            } catch is CancellationError {
-                isBusy = false; activityText = ""
-            } catch { isBusy = false; activityText = ""; alertMessage = error.localizedDescription }
+        guard recordingPhase == .recording else { return }
+        recordingTask = Task { await finishRecording(transcribe: true) }
+    }
+
+    /// Used when the app quits: saves the recording and leaves the transcription for the next launch.
+    func saveRecordingBeforeQuit() async {
+        if recordingPhase == .starting { await recordingTask?.value }
+        if recordingPhase == .recording { recordingTask = Task { await finishRecording(transcribe: false) } }
+        await recordingTask?.value
+    }
+
+    private func finishRecording(transcribe: Bool) async {
+        recordingPhase = .saving
+        recordingTimer?.invalidate(); recordingTimer = nil
+        defer { recordingPhase = .idle; liveDirectory = nil; RecordingMenuBarItem.shared.hide() }
+        do {
+            let directory = try await recordingService.stop()
+            add(try await ScribeRecordingFinalizer.finalize(directory: directory, saveTo: recordingsFolder), transcribe: transcribe)
+        } catch { alertMessage = error.localizedDescription }
+    }
+
+    /// Rebuilds recordings that a crash, a power cut or a failed export left as raw tracks.
+    func recoverUnfinishedRecordings() {
+        guard !isRecovering else { return }
+        let root = meetingsRoot, folder = recordingsFolder
+        isRecovering = true
+        Task {
+            defer { isRecovering = false }
+            let found = await Task.detached { ScribeRecordingFinalizer.unfinished(in: root) }.value
+            for directory in found where directory.lastPathComponent != liveDirectory?.lastPathComponent {
+                if let saved = try? await ScribeRecordingFinalizer.finalize(directory: directory, saveTo: folder) {
+                    add(saved, transcribe: true)
+                    showNotice("Recovered “\(saved.title)”")
+                }
+            }
         }
+    }
+
+    /// Puts a saved recording in the library, then queues its transcription.
+    private func add(_ recording: ScribeSavedRecording, transcribe: Bool) {
+        defer { recording.cleanUp() }
+        let folderName = recording.audioURL.deletingLastPathComponent().lastPathComponent
+        // The app stopped after adding it but before the cleanup.
+        guard !meetings.contains(where: { URL(filePath: $0.outputDirectory).lastPathComponent == folderName }) else { return }
+        var meeting = Meeting(title: recording.title, sourceURL: recording.audioURL,
+                              outputDirectory: recording.audioURL.deletingLastPathComponent(), durationSeconds: recording.duration)
+        meeting.createdAt = recording.startedAt
+        if !hasAPIKey, isKeyLoaded {
+            meeting.status = .failed
+            meeting.errorMessage = "The recording is saved. Add your AssemblyAI API key, then try again to transcribe it."
+        }
+        meetings.insert(meeting, at: 0)
+        selection = meeting.id
+        persistMeetings()
+        if let warning = recording.warning { alertMessage = warning }
+        else if !recording.savedCopies.isEmpty { showNotice("Recording saved in Downloads") }
+        if transcribe, hasAPIKey { retry(meeting) }
     }
 
     func cancelActiveWork() {
@@ -403,14 +472,6 @@ final class TranscribeStore: ObservableObject {
         for id in queuedMeetingIDs { update(id) { $0.markProcessingCancelled() } }
         queuedMeetingIDs.removeAll()
         activeTask?.cancel()
-        if isRecording {
-            isRecording = false; recordingTimer?.invalidate(); recordingTimer = nil
-            activeTask = Task {
-                await recordingService.cancel()
-                isBusy = false; activityText = ""; activeTask = nil
-                startNextJob()
-            }
-        }
         if let pending = meetings.first(where: { $0.id == activeMeetingID }) {
             update(pending.id) { $0.markProcessingCancelled() }
         }
@@ -686,17 +747,6 @@ final class TranscribeStore: ObservableObject {
         let safe = title.replacingOccurrences(of: "[^a-zA-Z0-9À-ÿ_-]+", with: "-", options: .regularExpression)
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         return meetingsRoot.appending(path: "\(stamp)-\(safe)-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
-    }
-
-    private func handleCaptureError(_ error: Error) {
-        guard isRecording else { return }
-        isRecording = false; recordingTimer?.invalidate(); recordingTimer = nil
-        isBusy = false; activityText = ""; alertMessage = "Recording was interrupted by macOS: \(error.localizedDescription)"
-        activeTask = Task {
-            await recordingService.cancel()
-            activeTask = nil
-            startNextJob()
-        }
     }
 
     private func resumeTranscript(_ meeting: Meeting) async {

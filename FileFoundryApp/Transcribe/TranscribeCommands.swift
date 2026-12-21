@@ -19,6 +19,8 @@ struct TranscribeCommands: Commands {
                 else { NotificationCenter.default.post(name: .transcribeNewRecording, object: nil) }
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled([.starting, .saving].contains(store.recordingPhase))
+            Button("Show Recordings in Finder") { ScribeRecordingFinalizer.showFolder() }
         }
     }
 }

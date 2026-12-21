@@ -2,6 +2,34 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.8.0] - 2026-12-21
+
+### Added
+
+- Recorded meetings are saved in `Downloads/File Foundry Recordings` before they are transcribed.
+- A meeting can be recorded while other files are being transcribed, and without an AssemblyAI key.
+- The recording panel shows a level for the computer audio and one for the microphone. A menu bar item stops the recording from any app.
+- New Recording shows which macOS permissions are missing and asks for them. Without Screen Recording access it can record the microphone only.
+
+### Changed
+
+- Fade on Hover waits until the pointer has rested on the camera for 1.5 seconds, so the bubble can be dragged right away. A drag restarts the wait.
+- The floating camera appears in screen videos recorded by Transcribe.
+- Recording audio only no longer captures the screen at 30 frames per second.
+- Releases are signed with one certificate, so macOS permissions survive updates. **Updating from 1.7.0 or older needs access to be allowed once more.**
+
+### Fixed
+
+- Start Recording kept asking for Screen Recording access although it was on in System Settings.
+- A recording is no longer deleted when macOS interrupts it or the audio can't be combined. A source that stops is started again, and recordings cut off by a crash or a power cut are rebuilt the next time the app opens.
+- Canceling a transcription no longer discards a recording in progress.
+- Quitting during a recording saves it first. Quitting during a conversion asks, and no longer leaves FFmpeg running. Updates wait for work to finish.
+- The window could be made too narrow for its panes, which pushed the sidebar out of view on the left.
+- The updater puts the new version in place before removing the old one and restores the old one if anything fails.
+- Pause in Duplicate Finder pauses the scan.
+- Close All in Dev Servers asks first. The Duplicate Finder preview opens as a sheet in a narrow window.
+- VoiceOver labels and states in App Cleaner, Dev Servers, Media Organizer and Second Screen.
+
 ## [1.7.0] - 2026-12-16
 
 ### Added

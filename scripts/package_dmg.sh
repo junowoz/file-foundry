@@ -9,7 +9,7 @@ DMG_PATH="$DIST_DIR/$APP_NAME.dmg"
 DMG_ASSETS_DIR="$DIST_DIR/dmg-assets"
 BACKGROUND_PNG="$DMG_ASSETS_DIR/background.png"
 APPDMG_CONFIG="$DMG_ASSETS_DIR/appdmg.json"
-CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+source "$ROOT_DIR/scripts/signing_identity.sh"
 
 if [[ ! -d "$APP_BUNDLE" ]]; then
   "$ROOT_DIR/scripts/build_release.sh"

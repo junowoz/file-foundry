@@ -51,7 +51,7 @@ struct ScribeLegacyImportCard: View {
                 Button("Not Now") { store.dismissLegacyOffer() }.fixedSize()
                 Button("Import") { store.importLegacyLibrary() }
                     .buttonStyle(.borderedProminent).fixedSize()
-                    .disabled(store.isBusy || store.isRecording)
+                    .disabled(store.isBusy || store.recordingPhase != .idle)
             }
         }
     }

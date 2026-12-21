@@ -26,6 +26,7 @@ public final class MainViewModel: ObservableObject {
     private let recommendationService: RecommendationService
     private let appSettingsService: AppSettingsService
     private var scanTask: Task<Void, Never>?
+    private let pauseGate = ScanPauseGate()
 
     public init(
         folders: [URL] = [],
@@ -211,6 +212,7 @@ public final class MainViewModel: ObservableObject {
             options.compareMode = .safe
         }
         scanTask?.cancel()
+        pauseGate.resume()
         scanState = .indexing
         statusMessage = "Scanning"
         scanResult = nil
@@ -221,10 +223,11 @@ public final class MainViewModel: ObservableObject {
         let folders = folders
         let options = options
         let service = duplicateDetectionService
+        let gate = pauseGate
 
-        scanTask = Task(priority: .userInitiated) { [weak self, folders, options, service] in
+        scanTask = Task(priority: .userInitiated) { [weak self, folders, options, service, gate] in
             do {
-                let result = try await service.scan(folders: folders, options: options)
+                let result = try await service.scan(folders: folders, options: options, pauseGate: gate)
                 self?.applyScanResult(result)
             } catch is CancellationError {
                 self?.scanState = .cancelled
@@ -237,13 +240,15 @@ public final class MainViewModel: ObservableObject {
     }
 
     public func pauseScan() {
-        guard scanState != .finished else { return }
+        guard scanState == .indexing else { return }
+        pauseGate.pause()
         scanState = .paused
         statusMessage = "Paused"
     }
 
     public func resumeScan() {
         guard scanState == .paused else { return }
+        pauseGate.resume()
         scanState = .indexing
         statusMessage = "Resumed"
     }
@@ -251,6 +256,7 @@ public final class MainViewModel: ObservableObject {
     public func cancelScan() {
         scanTask?.cancel()
         scanTask = nil
+        pauseGate.resume()
         scanState = .cancelled
         statusMessage = "Cancelled"
     }

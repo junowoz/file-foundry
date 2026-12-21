@@ -45,10 +45,15 @@ struct ConfigureView: View {
                     } label: {
                         HStack {
                             Image(systemName: store.template == preset.1 ? "largecircle.fill.circle" : "circle")
-                            VStack(alignment: .leading) { Text(preset.0); Text(preset.1).font(.caption).foregroundStyle(.secondary) }
+                            VStack(alignment: .leading) {
+                                Text(preset.0).lineLimit(1).truncationMode(.middle)
+                                Text(preset.1).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            }
                             Spacer()
                         }
-                    }.buttonStyle(.plain).padding(RackLayout.s)
+                    }
+                    .buttonStyle(.plain).padding(RackLayout.s)
+                    .accessibilityAddTraits(store.template == preset.1 ? .isSelected : [])
                 }
             }
             .foundryCard()

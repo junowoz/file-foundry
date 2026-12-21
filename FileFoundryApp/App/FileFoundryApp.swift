@@ -89,10 +89,41 @@ final class FileFoundryAppDelegate: NSObject, NSApplicationDelegate {
         prepareMenuBarMode()
         FloatingCameraController.shared.installMenuBarItem(required: menuBarLaunch)
         FloatingCameraShortcuts.shared.registerAll()
+        // A recording left unfinished by a crash is rebuilt at launch, without waiting for Transcribe to be opened.
+        if !ScribeRecordingFinalizer.unfinished(in: TranscribeStore.shared.meetingsRoot).isEmpty {
+            Task { await TranscribeStore.shared.bootstrap() }
+        }
         Task { await FloatingCameraLoginItem.shared.reconcileAtLaunch() }
     }
 
+    /// Never drops a meeting: a recording is saved before the app quits. Running conversions ask first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let store = TranscribeStore.shared
+        if store.recordingPhase != .idle {
+            guard store.recordingPhase == .saving || confirmQuit("A meeting is being recorded.", "File Foundry saves the recording before it quits and transcribes it the next time it opens.", quit: "Save and Quit") else { return .terminateCancel }
+            Task {
+                await store.saveRecordingBeforeQuit()
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
+        if MediaModel.shared.queue.isBusy,
+           !confirmQuit("Files are still being converted.", "Quitting stops the conversion. The original files are not changed.", quit: "Quit Anyway") { return .terminateCancel }
+        return .terminateNow
+    }
+
+    private func confirmQuit(_ title: String, _ detail: String, quit: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: quit)
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        ProcessRunner.terminateAll()
         RingLightController.shared.hide()
         FloatingCameraController.shared.shutdown()
     }

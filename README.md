@@ -15,7 +15,7 @@ Both apps update themselves. All releases and checksums are on the [Releases pag
 - **Duplicate Finder** safely finds exact duplicates, double-checks them, and moves selected copies to Trash without permanently deleting files.
 - **Media Organizer** scans selected media folders, plans a dated library, and creates verified copies while preserving originals.
 - **Convert & Compress** takes one or many files. Video, audio and images can be compressed to a size you choose (for example 25 MB, with two-pass FFmpeg encoding) or a quality preset, or converted to another format. Photos (including iPhone HEIC, RAW and AVIF) convert to JPEG, PNG, HEIC, TIFF, GIF, BMP or WebP; FFmpeg ships inside the app, so nothing needs to be installed. Other files and folders become a lossless ZIP.
-- **Transcribe** transcribes audio, video and recorded meetings with AssemblyAI, with search, summaries and TXT/Markdown/PDF/SRT/VTT export. It can import an existing Meeting Scribe library.
+- **Transcribe** records meetings (computer audio, microphone and optionally the screen), saves them in `Downloads/File Foundry Recordings` and transcribes audio and video with AssemblyAI, with search, summaries and TXT/Markdown/PDF/SRT/VTT export. It can import an existing Meeting Scribe library.
 - **Second Screen** turns an Android tablet or phone into an extra display over USB or Wi-Fi, using a virtual display, hardware HEVC/H.264 encoding and an encrypted, paired connection. Install the Android app from the release on the tablet.
 - **App Cleaner** removes apps together with everything they installed (support files, caches, preferences, containers), finds leftovers of apps that are already gone, clears developer caches, lists app updates (Homebrew, built-in updaters, App Store) and shows free space. Everything goes to the Trash and can be put back from the Removed tab. Apple apps are protected.
 - **Floating Camera** shows your camera in a bubble that floats above every window, so you can record the screen with QuickTime or another app. Choose its shape, size and image adjustments, add text, light your face with a ring light around the screen edge, and control it from the menu bar or with global shortcuts. The video is only displayed, never recorded or sent anywhere.
@@ -40,4 +40,4 @@ swift build --arch arm64 --product FileFoundryUpdater
 ./script/build_and_run.sh --verify
 ```
 
-The release scripts build the app and updater, sign the bundles, package the DMG and `SHA256SUMS` under `dist/`. `scripts/publish_android.sh <tag>` adds the Android APK to a release.
+The release scripts build the app and updater, sign the bundles, package the DMG and `SHA256SUMS` under `dist/`; `scripts/publish_release.sh <tag>` publishes them (see `docs/release.md`). `scripts/publish_android.sh <tag>` adds the Android APK to a release.

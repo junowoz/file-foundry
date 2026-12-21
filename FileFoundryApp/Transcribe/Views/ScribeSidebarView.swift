@@ -164,14 +164,7 @@ struct ScribeSidebarView: View {
     }
 
     @ViewBuilder private var recordingPanel: some View {
-        if store.isRecording {
-            VStack(alignment: .leading, spacing: RackLayout.m) {
-                Label("Recording \(ScribeFormatters.duration(store.recordingElapsed))", systemImage: "record.circle.fill")
-                    .monospacedDigit().font(.headline)
-                Button("Stop and Transcribe") { store.stopRecording() }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-            }.padding(RackLayout.l).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary)
-        }
+        if store.recordingPhase != .idle { ScribeRecordingPanel(store: store, meter: store.meter) }
     }
 
     private var footer: some View {
