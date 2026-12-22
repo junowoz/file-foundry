@@ -18,7 +18,7 @@ struct ScribeRecordingSetupView: View {
                 Image(systemName: "record.circle").font(.system(size: 32)).foregroundStyle(.red).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: RackLayout.xs) {
                     Text("New Recording").font(.title2.bold())
-                    Text("Saved in Downloads, then transcribed.").foregroundStyle(.secondary)
+                    Text("Saved in Downloads.").foregroundStyle(.secondary)
                 }
             }
             VStack(spacing: 0) {

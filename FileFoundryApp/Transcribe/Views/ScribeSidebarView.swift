@@ -225,6 +225,7 @@ struct ScribeMeetingRow: View {
         switch meeting.status {
         case .completed: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+        case .ready: Image(systemName: "record.circle").foregroundStyle(Color.accentColor)
         default: Image(systemName: "waveform").foregroundStyle(Color.accentColor).symbolEffect(.variableColor.iterative, isActive: true)
         }
     }

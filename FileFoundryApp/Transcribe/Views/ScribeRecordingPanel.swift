@@ -28,8 +28,10 @@ struct ScribeRecordingPanel: View {
         VStack(alignment: .leading, spacing: RackLayout.m) {
             switch store.recordingPhase {
             case .recording:
-                Label("Recording \(ScribeFormatters.duration(meter.elapsed))", systemImage: "record.circle.fill")
-                    .monospacedDigit().font(.headline).symbolRenderingMode(.multicolor)
+                Label { Text("Recording \(ScribeFormatters.duration(meter.elapsed))") } icon: {
+                    Image(systemName: "record.circle.fill").foregroundStyle(.red)
+                }
+                .monospacedDigit().font(.headline)
                 VStack(spacing: RackLayout.s) {
                     if meter.recordsComputer {
                         LevelRow(title: "Computer", symbol: "speaker.wave.2", level: meter.status.computerLevel, active: meter.status.computerActive)
@@ -38,7 +40,7 @@ struct ScribeRecordingPanel: View {
                         LevelRow(title: "Microphone", symbol: "mic", level: meter.status.microphoneLevel, active: meter.status.microphoneActive)
                     }
                 }
-                Button { store.stopRecording() } label: { Text("Stop and Transcribe").frame(maxWidth: .infinity) }
+                Button { store.stopRecording() } label: { Text("Stop Recording").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
             default:
                 HStack(spacing: RackLayout.s) {
@@ -92,7 +94,7 @@ final class RecordingMenuBarItem: NSObject {
         let image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: "Recording meeting")
         item.button?.image = image?.withSymbolConfiguration(.init(paletteColors: [.systemRed]))
         let menu = NSMenu()
-        menu.addItem(withTitle: "Stop and Transcribe", action: #selector(stop), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Stop Recording", action: #selector(stop), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open File Foundry", action: #selector(open), keyEquivalent: "").target = self
         item.menu = menu
         self.item = item
@@ -103,6 +105,11 @@ final class RecordingMenuBarItem: NSObject {
         item = nil
     }
 
-    @objc private func stop() { store?.stopRecording() }
+    @objc private func stop() {
+        store?.stopRecording()
+        // Bring up the preview of what was just recorded.
+        MainWindow.open()
+        NotificationCenter.default.post(name: .transcribeShow, object: nil)
+    }
     @objc private func open() { MainWindow.open() }
 }

@@ -43,7 +43,7 @@ struct ScribeMeetingDetailView: View {
                         .menuStyle(.borderlessButton).fixedSize().help("Adjust reading size")
                 }.padding(.horizontal, RackLayout.xl).padding(.vertical, RackLayout.l)
                 if showPlayer, let player {
-                    VideoPlayer(player: player).frame(height: 160).padding(.horizontal, RackLayout.xl)
+                    ScribePlayer(player: player).frame(height: meeting.hasVideo ? 280 : 48).padding(.horizontal, RackLayout.xl)
                         .onReceive(player.currentItem!.publisher(for: \.status)) { status in playbackError = status == .failed }
                     if playbackError {
                         HStack {
@@ -63,7 +63,8 @@ struct ScribeMeetingDetailView: View {
                     transcript
                 } else if tab == 1 { summary }
                 else { words }
-            } else { processing }
+            } else if meeting.status == .ready { ScribeRecordingPreview(store: store, meeting: meeting) }
+            else { processing }
         }
         .background(Color(nsColor: .textBackgroundColor))
         .sheet(isPresented: $showRename) {
@@ -113,6 +114,7 @@ struct ScribeMeetingDetailView: View {
         switch meeting.status {
         case .completed: "checkmark.circle"
         case .failed: "exclamationmark.triangle"
+        case .ready: "record.circle"
         default: "waveform"
         }
     }
@@ -135,11 +137,12 @@ struct ScribeMeetingDetailView: View {
             .buttonStyle(.bordered).fixedSize()
             .disabled(meeting.text.isEmpty).help("Copy transcript text")
         Menu {
-            Button(showPlayer ? "Hide Media" : "Play Media") {
-                if player == nil { player = AVPlayer(url: URL(filePath: meeting.sourcePath)) }
+            // An untranscribed recording already shows its player.
+            if meeting.status != .ready { Button(showPlayer ? "Hide Media" : "Play Media") {
+                if player == nil { player = AVPlayer(url: meeting.mediaURL) }
                 showPlayer.toggle()
                 if !showPlayer { player?.pause() }
-            }.disabled(!FileManager.default.fileExists(atPath: meeting.sourcePath))
+            }.disabled(!FileManager.default.fileExists(atPath: meeting.mediaURL.path)) }
             Button("Rename…") { title = meeting.title; showRename = true }
             Button("Show Files in Finder") { store.reveal(meeting) }
         } label: { actionLabel("More", "ellipsis", compact) }

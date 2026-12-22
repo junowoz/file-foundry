@@ -127,17 +127,14 @@ struct FileFoundryRootView: View {
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: MainWindow.sidebarMin, ideal: 220, max: MainWindow.sidebarMax)
         } detail: {
-            switch module.wrappedValue {
-            case .home: HomeView(open: { module.wrappedValue = $0 })
-            case .duplicates: MainView(viewModel: duplicatesModel)
-            case .organizer: ContentView(store: mediaStore)
-            case .media: MediaToolView(model: mediaModel)
-            case .transcribe: TranscribeRootView()
-            case .secondScreen: SecondScreenView()
-            case .floatingCamera: FloatingCameraRootView()
-            case .cleaner: AppCleanerRootView(model: cleanerModel)
-            case .devServers: DevServersRootView(model: devServersModel)
+            // macOS draws its own toolbar background two points to the left of the sidebar divider, so the edge looked
+            // broken. The line under the toolbar is drawn here instead and starts exactly at the divider. It also keeps
+            // scrolling content below the toolbar.
+            VStack(spacing: 0) {
+                Divider()
+                rack.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar {
@@ -162,6 +159,9 @@ struct FileFoundryRootView: View {
         .sheet(isPresented: $showUpdater) {
             AppUpdateSheetView(viewModel: updateViewModel)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .transcribeShow)) { _ in
+            module.wrappedValue = .transcribe
+        }
         .onReceive(NotificationCenter.default.publisher(for: .fileFoundryShowUpdater)) { _ in
             showUpdater = true
         }
@@ -174,6 +174,20 @@ struct FileFoundryRootView: View {
                 }
                 try? await Task.sleep(for: .seconds(60 * 60))
             }
+        }
+    }
+
+    @ViewBuilder private var rack: some View {
+        switch module.wrappedValue {
+        case .home: HomeView(open: { module.wrappedValue = $0 })
+        case .duplicates: MainView(viewModel: duplicatesModel)
+        case .organizer: ContentView(store: mediaStore)
+        case .media: MediaToolView(model: mediaModel)
+        case .transcribe: TranscribeRootView()
+        case .secondScreen: SecondScreenView()
+        case .floatingCamera: FloatingCameraRootView()
+        case .cleaner: AppCleanerRootView(model: cleanerModel)
+        case .devServers: DevServersRootView(model: devServersModel)
         }
     }
 }

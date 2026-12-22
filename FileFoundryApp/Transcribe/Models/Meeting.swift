@@ -12,7 +12,7 @@ enum MeetingStatus: String, Codable {
     /// English label for the UI. The raw values above are persisted in meetings.json and must not change.
     var displayName: String {
         switch self {
-        case .ready: "Ready"
+        case .ready: "Not Transcribed"
         case .preparing: "Preparing Media"
         case .uploading: "Uploading"
         case .transcribing: "Transcribing"
@@ -70,6 +70,8 @@ struct Meeting: Codable, Identifiable, Hashable {
     var originalPath: String?
     /// Fingerprint of the original taken at import. Only an original with a matching fingerprint may be trashed.
     var originalFingerprint: FileFingerprint?
+    /// Copies of a recording in Downloads (nil for imported files and older items).
+    var savedCopies: [String]?
     var outputDirectory: String
     var transcriptID: String?
     var speechModelUsed: String?
@@ -83,7 +85,17 @@ struct Meeting: Codable, Identifiable, Hashable {
     var words: [TranscriptWord]
     var errorMessage: String?
 
+    /// The screen video when there is one, otherwise the audio.
+    var mediaURL: URL {
+        let video = URL(filePath: outputDirectory).appending(path: "screen-recording.mov")
+        return FileManager.default.fileExists(atPath: video.path) ? video : URL(filePath: sourcePath)
+    }
+
+    var hasVideo: Bool { ["mov", "mp4", "m4v"].contains(mediaURL.pathExtension.lowercased()) }
+
     mutating func markProcessingCancelled() {
+        // Queued but never started: it stays an untouched recording.
+        if status == .ready { return }
         if status == .summarizing, !text.isEmpty {
             status = .completed
             progress = 1

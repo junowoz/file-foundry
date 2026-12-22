@@ -2,6 +2,20 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.8.1] - 2026-12-21
+
+### Changed
+
+- Stopping a recording shows it first: play the video or the audio, see where the file is, then choose Transcribe. Nothing is sent before that.
+- Stop Recording in the menu bar opens the window on the new recording.
+- Play Media shows the screen video when a meeting has one.
+
+### Fixed
+
+- The line under the toolbar starts exactly at the sidebar divider.
+- Transcribing a recording no longer keeps a second copy of its audio in the library.
+- An item waiting in the queue can't be moved to the Trash.
+
 ## [1.8.0] - 2026-12-21
 
 ### Added

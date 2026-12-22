@@ -16,7 +16,7 @@ final class TranscribeStore: ObservableObject {
     private var pendingJobs: [@MainActor () async -> Void] = []
     private var activeMeetingID: UUID?
     /// Meetings whose resume job is queued but has not started; marked cancelled if the queue is cleared.
-    private var queuedMeetingIDs: Set<UUID> = []
+    @Published private(set) var queuedMeetingIDs: Set<UUID> = []
 
     enum RecordingPhase { case idle, starting, recording, saving }
     /// Elapsed time and levels, apart from the store: they change several times a second and must not redraw the library.
@@ -129,8 +129,6 @@ final class TranscribeStore: ObservableObject {
     private func resumePendingJobs() {
         if resumePending, hasAPIKey, !didResumePending {
             didResumePending = true
-            // Recordings saved while the app was quitting, or still queued when it closed.
-            for waiting in meetings where waiting.status == .ready && fileManager.fileExists(atPath: waiting.sourcePath) { retry(waiting) }
             for pending in meetings where [.transcribing, .summarizing].contains(pending.status) {
                 if pending.status == .summarizing, !pending.text.isEmpty {
                     retrySummary(pending)
@@ -167,15 +165,15 @@ final class TranscribeStore: ObservableObject {
 
     nonisolated static func isInFlight(_ status: MeetingStatus) -> Bool {
         switch status {
-        case .ready, .preparing, .uploading, .transcribing, .summarizing: true
-        case .completed, .failed: false
+        case .preparing, .uploading, .transcribing, .summarizing: true
+        case .ready, .completed, .failed: false
         }
     }
 
     /// True unless the meeting is being processed, or is in flight while work is running or queued.
     /// When the app is idle, a meeting stuck in an in-flight status (e.g. after a crash) can still be removed.
     func canDelete(_ meeting: Meeting) -> Bool {
-        guard activeMeetingID != meeting.id else { return false }
+        guard activeMeetingID != meeting.id, !queuedMeetingIDs.contains(meeting.id) else { return false }
         return !(Self.isInFlight(meeting.status) && (isBusy || queuedCount > 0))
     }
 
@@ -409,23 +407,23 @@ final class TranscribeStore: ObservableObject {
 
     func stopRecording() {
         guard recordingPhase == .recording else { return }
-        recordingTask = Task { await finishRecording(transcribe: true) }
+        recordingTask = Task { await finishRecording() }
     }
 
     /// Used when the app quits: saves the recording and leaves the transcription for the next launch.
     func saveRecordingBeforeQuit() async {
         if recordingPhase == .starting { await recordingTask?.value }
-        if recordingPhase == .recording { recordingTask = Task { await finishRecording(transcribe: false) } }
+        if recordingPhase == .recording { recordingTask = Task { await finishRecording() } }
         await recordingTask?.value
     }
 
-    private func finishRecording(transcribe: Bool) async {
+    private func finishRecording() async {
         recordingPhase = .saving
         recordingTimer?.invalidate(); recordingTimer = nil
         defer { recordingPhase = .idle; liveDirectory = nil; RecordingMenuBarItem.shared.hide() }
         do {
             let directory = try await recordingService.stop()
-            add(try await ScribeRecordingFinalizer.finalize(directory: directory, saveTo: recordingsFolder), transcribe: transcribe)
+            add(try await ScribeRecordingFinalizer.finalize(directory: directory, saveTo: recordingsFolder))
         } catch { alertMessage = error.localizedDescription }
     }
 
@@ -439,15 +437,15 @@ final class TranscribeStore: ObservableObject {
             let found = await Task.detached { ScribeRecordingFinalizer.unfinished(in: root) }.value
             for directory in found where directory.lastPathComponent != liveDirectory?.lastPathComponent {
                 if let saved = try? await ScribeRecordingFinalizer.finalize(directory: directory, saveTo: folder) {
-                    add(saved, transcribe: true)
+                    add(saved)
                     showNotice("Recovered “\(saved.title)”")
                 }
             }
         }
     }
 
-    /// Puts a saved recording in the library, then queues its transcription.
-    private func add(_ recording: ScribeSavedRecording, transcribe: Bool) {
+    /// Puts a saved recording in the library. Nothing is sent until the user has checked it and chooses Transcribe.
+    private func add(_ recording: ScribeSavedRecording) {
         defer { recording.cleanUp() }
         let folderName = recording.audioURL.deletingLastPathComponent().lastPathComponent
         // The app stopped after adding it but before the cleanup.
@@ -455,16 +453,12 @@ final class TranscribeStore: ObservableObject {
         var meeting = Meeting(title: recording.title, sourceURL: recording.audioURL,
                               outputDirectory: recording.audioURL.deletingLastPathComponent(), durationSeconds: recording.duration)
         meeting.createdAt = recording.startedAt
-        if !hasAPIKey, isKeyLoaded {
-            meeting.status = .failed
-            meeting.errorMessage = "The recording is saved. Add your AssemblyAI API key, then try again to transcribe it."
-        }
+        meeting.savedCopies = recording.savedCopies.map(\.path)
         meetings.insert(meeting, at: 0)
         selection = meeting.id
         persistMeetings()
         if let warning = recording.warning { alertMessage = warning }
         else if !recording.savedCopies.isEmpty { showNotice("Recording saved in Downloads") }
-        if transcribe, hasAPIKey { retry(meeting) }
     }
 
     func cancelActiveWork() {
@@ -488,7 +482,8 @@ final class TranscribeStore: ObservableObject {
                 return
             }
             // Retry the same item in place: same title, folder and original, no duplicate named "source".
-            enqueue { [weak self] in
+            enqueue(meetingID: meeting.id) { [weak self] in
+                self?.queuedMeetingIDs.remove(meeting.id)
                 await self?.createAndTranscribe(sourceURL: source, suggestedTitle: meeting.title,
                                                 existingDirectory: URL(filePath: meeting.outputDirectory),
                                                 duration: meeting.durationSeconds > 0 ? meeting.durationSeconds : nil,
@@ -648,7 +643,7 @@ final class TranscribeStore: ObservableObject {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             let localSource: URL
             var fingerprint: FileFingerprint?
-            if sourceURL.deletingLastPathComponent() == directory { localSource = sourceURL }
+            if sourceURL.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path { localSource = sourceURL }
             else {
                 if !isInsideLibrary(sourceURL) { fingerprint = FileFingerprint.capture(path: sourceURL.path) }
                 let destination = directory.appending(path: "source.\(sourceURL.pathExtension.isEmpty ? "media" : sourceURL.pathExtension)")
@@ -670,6 +665,7 @@ final class TranscribeStore: ObservableObject {
             if let previous {
                 meeting.id = previous.id
                 meeting.createdAt = previous.createdAt
+                meeting.savedCopies = previous.savedCopies
                 meeting.originalPath = previous.originalPath
                 meeting.originalFingerprint = previous.originalFingerprint
                 if let index = meetings.firstIndex(where: { $0.id == previous.id }) {

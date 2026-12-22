@@ -2,6 +2,7 @@ import SwiftUI
 
 extension Notification.Name {
     static let transcribeImportMedia = Notification.Name("FileFoundry.Transcribe.importMedia")
+    static let transcribeShow = Notification.Name("FileFoundry.Transcribe.show")
     static let transcribeNewRecording = Notification.Name("FileFoundry.Transcribe.newRecording")
 }
 

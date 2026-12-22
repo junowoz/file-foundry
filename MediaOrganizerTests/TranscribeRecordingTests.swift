@@ -85,6 +85,9 @@ private func manifest(_ tracks: [ScribeRecordingManifest.Track]) -> ScribeRecord
     for _ in 0..<200 where store.isRecovering { try await Task.sleep(for: .milliseconds(25)) }
     #expect(store.meetings.map(\.title) == ["Weekly"])
     #expect(store.meetings.first?.createdAt == original.startedAt)
+    // Saved and playable, but nothing was queued or sent.
+    #expect(store.meetings.first?.status == .ready && store.queuedCount == 0 && !store.isBusy)
+    #expect(store.meetings.first?.savedCopies?.count == 1)
     #expect(ScribeRecordingFinalizer.unfinished(in: store.meetingsRoot).isEmpty)
     #expect(try FileManager.default.contentsOfDirectory(atPath: downloads.path).count == 1)
 }
