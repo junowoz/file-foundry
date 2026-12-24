@@ -149,6 +149,17 @@ enum ConverterPreset: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum ConversionPlanner {
+    /// The MP3 conversion of Convert & Compress, made small for speech: mono, 64 kbps.
+    static func speech(info: MediaInfo, input: URL, output: URL) -> CompressionPlan {
+        var plan = make(preset: .audioMP3, info: info, input: input, output: output)
+        plan.steps = [CompressionStep(
+            label: "Converting to MP3",
+            arguments: FFmpegRunner.baseArguments + ["-n"] + FFmpegRunner.inputArguments(input)
+                + ["-vn", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "64k", output.path],
+            weight: 1)]
+        return plan
+    }
+
     static func make(preset: ConverterPreset, info: MediaInfo, input: URL, output: URL) -> CompressionPlan {
         var steps: [CompressionStep] = []
         var decodedInput: URL?

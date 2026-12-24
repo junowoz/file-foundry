@@ -175,7 +175,8 @@ struct AppUpdateSheetView: View {
 
     private func install(_ stagedUpdate: StagedAppUpdate) async {
         // Installing quits the app, so it waits for a recording, a transcription or a conversion.
-        guard !TranscribeStore.shared.hasWorkInProgress, !MediaModel.shared.queue.isBusy else {
+        guard !TranscribeStore.shared.hasWorkInProgress, !MediaModel.shared.queue.isBusy,
+              !DownloaderModel.shared.isBusy else {
             blockedByWork = true
             return
         }

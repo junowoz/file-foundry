@@ -24,12 +24,15 @@ struct TranscribeRootView: View {
             ScribeSidebarView(store: store, openSettings: { showSettings = true })
                 .frame(minWidth: RackLayout.paneMin, idealWidth: RackLayout.paneIdeal, maxWidth: RackLayout.paneMax)
             VStack(spacing: 0) {
+                LinkField(placeholder: "Paste a video link", actionTitle: "Transcribe Link", restore: $store.unfinishedLink) { store.importLink($0) }
+                    .padding(RackLayout.l)
+                Divider()
                 ScribeLegacyImportCard(store: store)
                 if !store.hasAPIKey && store.isKeyLoaded { apiKeyBanner }
                 if let meeting = store.selectedMeeting {
                     ScribeMeetingDetailView(store: store, meeting: meeting).id(meeting.id)
                 } else {
-                    RackEmptyState(symbol: "waveform", title: "Transcribe Audio and Video", message: "Drop recordings here or record a meeting. Transcripts stay on this Mac.", primaryTitle: "Import Files", primarySymbol: "plus", primaryAction: chooseMedia, secondaryTitle: "Record Meeting", secondarySymbol: "record.circle", secondaryAction: beginRecording, footnote: "Audio is sent to AssemblyAI for transcription.")
+                    RackEmptyState(symbol: "waveform", title: "Transcribe Audio and Video", message: "Drop audio or video here, paste a link above or record a meeting. Transcripts stay on this Mac.", primaryTitle: "Import Files", primarySymbol: "plus", primaryAction: chooseMedia, secondaryTitle: "Record Meeting", secondarySymbol: "record.circle", secondaryAction: beginRecording, footnote: "Audio is sent to AssemblyAI for transcription.")
                 }
             }.frame(minWidth: RackLayout.contentMin, maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -42,8 +45,8 @@ struct TranscribeRootView: View {
                     RoundedRectangle(cornerRadius: RackLayout.cornerRadius).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10]))
                     VStack(spacing: RackLayout.l) {
                         Image(systemName: "arrow.down.doc").font(.system(size: 48))
-                        Text("Drop files to transcribe").font(.title2.bold())
-                        Text("Audio and video files are queued one at a time.")
+                        Text("Drop to transcribe").font(.title2.bold())
+                        Text("Files and video links are queued one at a time.")
                     }
                 }.padding(RackLayout.m).allowsHitTesting(false).transition(.opacity)
             }
