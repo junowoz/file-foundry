@@ -2,6 +2,12 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.9.1] - 2026-12-24
+
+### Fixed
+
+- After updating, the app no longer offers the version it already has.
+
 ## [1.9.0] - 2026-12-24
 
 ### Added
