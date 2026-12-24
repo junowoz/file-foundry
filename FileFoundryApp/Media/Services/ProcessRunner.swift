@@ -20,7 +20,20 @@ final class ProcessHandle: @unchecked Sendable {
     func cancel() {
         lock.withLock {
             cancelled = true
-            if let process, process.isRunning { process.terminate() }
+            if let process, process.isRunning {
+                // yt-dlp starts its own ffmpeg, which would outlive it and keep the output pipes open.
+                Self.terminateChildren(of: process.processIdentifier)
+                process.terminate()
+            }
+        }
+    }
+
+    private static func terminateChildren(of parent: pid_t) {
+        var children = [pid_t](repeating: 0, count: 64)
+        let count = proc_listchildpids(parent, &children, Int32(children.count * MemoryLayout<pid_t>.stride))
+        for child in children.prefix(max(0, Int(count))) where child > 0 {
+            terminateChildren(of: child)
+            kill(child, SIGTERM)
         }
     }
 }

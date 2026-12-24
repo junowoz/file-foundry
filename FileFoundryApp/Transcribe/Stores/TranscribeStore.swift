@@ -34,6 +34,8 @@ final class TranscribeStore: ObservableObject {
     private let trashItem: (URL) throws -> Void
     private var historyIsReadable = true
     private var didResumePending = false
+    /// Files and links handed over before the library and the key were loaded, e.g. from the Downloader rack.
+    private var earlyImports: [URL] = []
     private let defaults: UserDefaults
     private let resumePending: Bool
     private var importTask: Task<Void, Never>?
@@ -94,6 +96,11 @@ final class TranscribeStore: ObservableObject {
         if apiKey.isEmpty { apiKey = key }
         isKeyLoaded = true
         resumePendingJobs()
+        if !earlyImports.isEmpty {
+            let urls = earlyImports
+            earlyImports = []
+            importMedia(urls)
+        }
     }
 
     private func finishLoading() {
@@ -330,13 +337,50 @@ final class TranscribeStore: ObservableObject {
     func importMedia(_ url: URL) { importMedia([url]) }
 
     func importMedia(_ urls: [URL]) {
+        // Importing into a library that isn't loaded yet would overwrite the history.
+        guard isKeyLoaded else { earlyImports += urls; return }
         guard requireAPIKey() else { return }
         for url in urls {
+            if !url.isFileURL {
+                importLink(url)
+                continue
+            }
             do { try ScribeMediaProcessor.validateImport(url) }
             catch { alertMessage = error.localizedDescription; continue }
             enqueue { [weak self] in
                 await self?.createAndTranscribe(sourceURL: url, suggestedTitle: url.deletingPathExtension().lastPathComponent)
             }
+        }
+    }
+
+    /// Downloads the audio of a video link straight into a new library folder as MP3, then transcribes it.
+    func importLink(_ url: URL) {
+        guard isKeyLoaded else { earlyImports.append(url); return }
+        guard requireAPIKey() else { return }
+        enqueue { [weak self] in await self?.downloadAndTranscribe(url) }
+        if queuedCount > 0 { showNotice("Link added to the queue") }
+    }
+
+    private func downloadAndTranscribe(_ url: URL) async {
+        let directory = makeMeetingDirectory(title: url.host() ?? "link")
+        activityText = "Reading the link…"
+        do {
+            let temp = try PrivateTemp.make()
+            defer { try? fileManager.removeItem(at: temp) }
+            let file = try await MediaDownloader.download(url: url, request: .speech, into: temp) { status, fraction in
+                Task { @MainActor [weak self] in
+                    // A late update must not overwrite the next step's status.
+                    guard let self, self.isBusy, self.activeMeetingID == nil else { return }
+                    self.activityText = fraction.map { "\(status) \(Int($0 * 100))%" } ?? status
+                }
+            }
+            try Task.checkCancellation()
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let audio = directory.appending(path: "source.mp3")
+            try fileManager.moveItem(at: file, to: audio)
+            await createAndTranscribe(sourceURL: audio, suggestedTitle: MediaDownloader.title(of: file), existingDirectory: directory)
+        } catch {
+            if !Task.isCancelled, !(error is CancellationError) { alertMessage = error.localizedDescription }
         }
     }
 
@@ -639,6 +683,7 @@ final class TranscribeStore: ObservableObject {
         }
         let directory = existingDirectory ?? makeMeetingDirectory(title: suggestedTitle)
         var createdMeetingID: UUID?
+        let isNewDirectory = existingDirectory == nil
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             let localSource: URL
@@ -646,15 +691,22 @@ final class TranscribeStore: ObservableObject {
             if sourceURL.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path { localSource = sourceURL }
             else {
                 if !isInsideLibrary(sourceURL) { fingerprint = FileFingerprint.capture(path: sourceURL.path) }
-                let destination = directory.appending(path: "source.\(sourceURL.pathExtension.isEmpty ? "media" : sourceURL.pathExtension)")
-                try await Task.detached(priority: .userInitiated) {
-                    let fm = FileManager.default
-                    try? fm.removeItem(at: destination)
-                    try fm.copyItem(at: sourceURL, to: destination)
-                }.value
-                // If the original changed while it was copied, it is not the file we imported: never offer to trash it.
+                let info = await MediaProbe.probe(sourceURL)
+                if info.kind == .video {
+                    // Only the sound is needed, and it uploads much faster: the library keeps a small MP3.
+                    guard info.hasAudio else { throw ScribeMediaProcessor.MediaError.noAudio }
+                    localSource = try await convertToSpeechMP3(sourceURL, info: info, in: directory)
+                } else {
+                    let destination = directory.appending(path: "source.\(sourceURL.pathExtension.isEmpty ? "media" : sourceURL.pathExtension)")
+                    try await Task.detached(priority: .userInitiated) {
+                        let fm = FileManager.default
+                        try? fm.removeItem(at: destination)
+                        try fm.copyItem(at: sourceURL, to: destination)
+                    }.value
+                    localSource = destination
+                }
+                // If the original changed while it was read, it is not the file we imported: never offer to trash it.
                 if let captured = fingerprint, !captured.matches(path: sourceURL.path) { fingerprint = nil }
-                localSource = destination
             }
             let measuredDuration: Double
             if let duration { measuredDuration = duration }
@@ -726,6 +778,7 @@ final class TranscribeStore: ObservableObject {
             }
             isBusy = false; activityText = ""
         } catch is CancellationError {
+            if createdMeetingID == nil, isNewDirectory { try? fileManager.removeItem(at: directory) }
             isBusy = false; activityText = ""
         } catch where Task.isCancelled || (error as? URLError)?.code == .cancelled {
             // URLSession reports a cancelled upload as URLError.cancelled, not CancellationError.
@@ -735,8 +788,27 @@ final class TranscribeStore: ObservableObject {
             isBusy = false; activityText = ""
         } catch {
             if let id = createdMeetingID { update(id) { $0.status = .failed; $0.errorMessage = error.localizedDescription } }
+            else if isNewDirectory { try? fileManager.removeItem(at: directory) }
             isBusy = false; activityText = ""; alertMessage = error.localizedDescription
         }
+    }
+
+    private func convertToSpeechMP3(_ video: URL, info: MediaInfo, in directory: URL) async throws -> URL {
+        activityText = "Converting video to MP3…"
+        let temp = try PrivateTemp.make()
+        let output = directory.appending(path: "source.mp3")
+        let plan = ConversionPlanner.speech(info: info, input: video, output: MediaRunner.stagedURL(tempDir: temp, ext: "mp3"))
+        let result = try await MediaRunner.run(
+            plan: plan, originalBytes: MediaRunner.fileSize(video), input: video, output: output, tempDir: temp,
+            handle: ProcessHandle()
+        ) { update in
+            guard let fraction = update.fraction, fraction > 0 else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.isBusy, self.activityText.hasPrefix("Converting") else { return }
+                self.activityText = "Converting video to MP3… \(Int(fraction * 100))%"
+            }
+        }
+        return result.outputURL
     }
 
     private func makeMeetingDirectory(title: String) -> URL {

@@ -3,7 +3,7 @@ import FileFoundryCore
 import SwiftUI
 
 enum FoundryModule: String, CaseIterable, Identifiable {
-    case home, duplicates, organizer, media, transcribe, secondScreen, floatingCamera, cleaner, devServers
+    case home, duplicates, organizer, media, downloads, transcribe, secondScreen, floatingCamera, cleaner, devServers
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .duplicates: "Duplicate Finder"
         case .organizer: "Media Organizer"
         case .media: "Convert & Compress"
+        case .downloads: "Downloader"
         case .transcribe: "Transcribe"
         case .secondScreen: "Second Screen"
         case .floatingCamera: "Floating Camera"
@@ -24,6 +25,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .duplicates: "square.on.square"
         case .organizer: "photo.stack"
         case .media: "arrow.triangle.2.circlepath"
+        case .downloads: "arrow.down.circle"
         case .transcribe: "waveform"
         case .secondScreen: "rectangle.on.rectangle"
         case .floatingCamera: "web.camera"
@@ -38,6 +40,7 @@ enum FoundryModule: String, CaseIterable, Identifiable {
         case .duplicates: "Find files with identical content and move extra copies to the Trash."
         case .organizer: "Sort photos and videos into folders by date."
         case .media: "Convert and compress video, audio and images, including SVG to PNG."
+        case .downloads: "Save videos and audio from YouTube, Instagram, TikTok and X."
         case .transcribe: "Record or import meetings and turn them into searchable transcripts."
         case .secondScreen: "Use an Android tablet or phone as a second display."
         case .floatingCamera: "Show your camera in a floating bubble while you record."
@@ -183,6 +186,7 @@ struct FileFoundryRootView: View {
         case .duplicates: MainView(viewModel: duplicatesModel)
         case .organizer: ContentView(store: mediaStore)
         case .media: MediaToolView(model: mediaModel)
+        case .downloads: DownloaderView(model: .shared)
         case .transcribe: TranscribeRootView()
         case .secondScreen: SecondScreenView()
         case .floatingCamera: FloatingCameraRootView()

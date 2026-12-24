@@ -2,6 +2,17 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.9.0] - Unreleased
+
+### Added
+
+- Downloader rack: paste a YouTube, Instagram, TikTok or X link and save it as MP4 or MP3, with a choice of quality.
+- Transcribe accepts video links, pasted or dropped, and downloads their audio as MP3.
+
+### Changed
+
+- A video imported into Transcribe is converted to a small MP3 first, so it uploads faster. The library keeps the MP3, and your video stays where it was.
+
 ## [1.8.1] - 2026-12-21
 
 ### Changed

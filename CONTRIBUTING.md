@@ -12,7 +12,7 @@ swift test
 ## Guidelines
 
 - Keep the app local-first.
-- Do not add network calls or network entitlements.
+- Do not add network calls or network entitlements beyond what PRIVACY.md lists.
 - Do not add analytics, telemetry, tracking, or external SDKs without a public design discussion.
 - Do not implement permanent deletion in v0.1.x.
 - Use native macOS APIs where possible.

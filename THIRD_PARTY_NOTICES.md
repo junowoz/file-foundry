@@ -40,3 +40,9 @@ libwebp (BSD-3-Clause), LAME (LGPL 2+), Opus (BSD-3-Clause). Exact versions, URL
 `Contents/Resources/FFmpeg/SOURCES.txt`. The complete corresponding source tarballs are published on the
 `ffmpeg-sources-9.0.2` release of https://github.com/junowoz/file-foundry and are available on request from the author.
 
+
+## yt-dlp and Deno (downloaded on first use)
+
+Not part of the app. File Foundry downloads them from their official GitHub releases and runs them as separate
+processes: yt-dlp (https://github.com/yt-dlp/yt-dlp, Unlicense; its release builds bundle GPL 3+ components) and
+Deno (https://github.com/denoland/deno, MIT).
