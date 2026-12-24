@@ -118,6 +118,8 @@ enum MediaDownloader {
     ) async throws -> URL {
         guard let ffmpeg = ToolLocator.locate("ffmpeg") else { throw ToolError.toolMissing("FFmpeg") }
         let tools = try await DownloadTools.shared.prepare { progress($0, nil) }
+        await DownloadTools.shared.beginUse()
+        defer { Task { await DownloadTools.shared.endUse() } }
         let file: URL
         do {
             file = try await run(tools: tools, ffmpeg: ffmpeg, url: url, request: request, into: directory, progress: progress)
@@ -127,7 +129,12 @@ enum MediaDownloader {
             file = try await run(tools: tools, ffmpeg: ffmpeg, url: url, request: request, into: directory, progress: progress)
         }
         guard case .video = request else { return file }
-        return try await playableEverywhere(file, progress: progress)
+        do {
+            return try await playableEverywhere(file, progress: progress)
+        } catch where !Task.isCancelled && !(error is CancellationError) {
+            // The downloaded video is still good: keep it rather than lose it to a failed conversion.
+            return file
+        }
     }
 
     /// Instagram often has only VP9, which QuickTime, Photos and iPhones don't play: convert it to H.264 with the

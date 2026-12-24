@@ -34,9 +34,16 @@ actor DownloadTools {
 
     /// yt-dlp older than this is replaced before the next download.
     static let maxAge: TimeInterval = 3 * 24 * 60 * 60
+    /// Newer yt-dlp releases can require a newer Deno.
+    static let denoMaxAge: TimeInterval = 30 * 24 * 60 * 60
 
     private let root: URL
     private var installs: [String: Task<Void, Error>] = [:]
+    /// Downloads running right now. Nothing is replaced under a running yt-dlp.
+    private var uses = 0
+
+    func beginUse() { uses += 1 }
+    func endUse() { uses -= 1 }
 
     init(root: URL? = nil) {
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -48,21 +55,26 @@ actor DownloadTools {
         if !isInstalled(Self.ytDlp) || !isInstalled(Self.deno) {
             progress("Setting up the downloader (first time only)…")
         }
-        if !isInstalled(Self.deno) { try await install(Self.deno) }
-        if !isInstalled(Self.ytDlp) {
-            try await install(Self.ytDlp)
-        } else if age(of: Self.ytDlp) > Self.maxAge {
-            progress("Updating the downloader…")
-            // Offline or GitHub down: the copy already here still works.
-            try? await install(Self.ytDlp)
+        for (tool, maxAge) in [(Self.deno, Self.denoMaxAge), (Self.ytDlp, Self.maxAge)] {
+            if !isInstalled(tool) {
+                try await install(tool)
+            } else if uses == 0, age(of: tool) > maxAge {
+                progress("Updating the downloader…")
+                // Offline or GitHub down: the copy already here still works.
+                try? await install(tool)
+                try Task.checkCancellation()
+            }
         }
         try Task.checkCancellation()
         return Paths(ytDlp: executable(Self.ytDlp), deno: executable(Self.deno))
     }
 
-    /// Fetches the newest yt-dlp after a failed download. Returns false when the copy is already recent.
+    /// Fetches the newest tools after a failed download. Returns false when they are already recent
+    /// or another download is using them.
     func updateAfterFailure() async -> Bool {
-        guard age(of: Self.ytDlp) > 60 * 60 else { return false }
+        // The failed download itself is one use.
+        guard uses <= 1, age(of: Self.ytDlp) > 60 * 60 else { return false }
+        if age(of: Self.deno) > 24 * 60 * 60 { try? await install(Self.deno) }
         return (try? await install(Self.ytDlp)) != nil
     }
 
@@ -77,11 +89,28 @@ actor DownloadTools {
 
     /// One install per tool at a time: a second caller waits for the first.
     private func install(_ tool: Tool) async throws {
-        if let running = installs[tool.folder] { return try await running.value }
-        let task = Task { try await Self.fetch(tool, into: folder(tool)) }
-        installs[tool.folder] = task
-        defer { installs[tool.folder] = nil }
-        try await task.value
+        let task: Task<Void, Error>
+        if let running = installs[tool.folder] {
+            task = running
+        } else {
+            let destination = folder(tool)
+            task = Task {
+                defer { installs[tool.folder] = nil }
+                try await Self.fetch(tool, into: destination)
+            }
+            installs[tool.folder] = task
+        }
+        try await Self.value(of: task)
+    }
+
+    /// Waits for `task`, but stops waiting as soon as the caller is cancelled. The task itself keeps running.
+    static func value(of task: Task<Void, Error>) async throws {
+        let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream()
+        Task {
+            do { try await task.value; continuation.finish() } catch { continuation.finish(throwing: error) }
+        }
+        for try await _ in stream {}
+        try Task.checkCancellation()
     }
 
     private static func fetch(_ tool: Tool, into destination: URL) async throws {

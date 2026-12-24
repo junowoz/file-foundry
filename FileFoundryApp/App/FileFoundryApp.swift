@@ -109,6 +109,8 @@ final class FileFoundryAppDelegate: NSObject, NSApplicationDelegate {
         }
         if MediaModel.shared.queue.isBusy,
            !confirmQuit("Files are still being converted.", "Quitting stops the conversion. The original files are not changed.", quit: "Quit Anyway") { return .terminateCancel }
+        if DownloaderModel.shared.isBusy,
+           !confirmQuit("A download is still running.", "Quitting stops it.", quit: "Quit Anyway") { return .terminateCancel }
         return .terminateNow
     }
 

@@ -22,13 +22,13 @@ final class ProcessHandle: @unchecked Sendable {
             cancelled = true
             if let process, process.isRunning {
                 // yt-dlp starts its own ffmpeg, which would outlive it and keep the output pipes open.
-                Self.terminateChildren(of: process.processIdentifier)
+                ProcessHandle.terminateChildren(of: process.processIdentifier)
                 process.terminate()
             }
         }
     }
 
-    private static func terminateChildren(of parent: pid_t) {
+    static func terminateChildren(of parent: pid_t) {
         var children = [pid_t](repeating: 0, count: 64)
         let count = proc_listchildpids(parent, &children, Int32(children.count * MemoryLayout<pid_t>.stride))
         for child in children.prefix(max(0, Int(count))) where child > 0 {
@@ -147,7 +147,10 @@ private final class ProcessRegistry: @unchecked Sendable {
     func terminateAll() {
         let running = lock.withLock { Array(processes.values) }.filter(\.isRunning)
         guard !running.isEmpty else { return }
-        for process in running { process.terminate() }
+        for process in running {
+            ProcessHandle.terminateChildren(of: process.processIdentifier)
+            process.terminate()
+        }
         if !Self.waitUntilStopped(running, seconds: 0.6) {
             for process in running where process.isRunning { kill(process.processIdentifier, SIGKILL) }
             _ = Self.waitUntilStopped(running, seconds: 0.3)

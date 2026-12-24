@@ -24,7 +24,7 @@ struct TranscribeRootView: View {
             ScribeSidebarView(store: store, openSettings: { showSettings = true })
                 .frame(minWidth: RackLayout.paneMin, idealWidth: RackLayout.paneIdeal, maxWidth: RackLayout.paneMax)
             VStack(spacing: 0) {
-                LinkField(placeholder: "Paste a video link", actionTitle: "Transcribe Link") { store.importLink($0) }
+                LinkField(placeholder: "Paste a video link", actionTitle: "Transcribe Link", restore: $store.unfinishedLink) { store.importLink($0) }
                     .padding(RackLayout.l)
                 Divider()
                 ScribeLegacyImportCard(store: store)

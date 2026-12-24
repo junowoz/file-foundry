@@ -21,6 +21,17 @@ import Testing
         #expect(!arguments.contains("--cookies-from-browser"))
     }
 
+    @Test func cancelStopsWaitingForAnInstall() async throws {
+        let install = Task<Void, Error> { try await Task.sleep(for: .seconds(30)) }
+        defer { install.cancel() }
+        let waiter = Task { try await DownloadTools.value(of: install) }
+        let started = Date()
+        waiter.cancel()
+        _ = await waiter.result
+        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(!install.isCancelled)
+    }
+
     @Test func readsProgressTitleAndChecksum() {
         #expect(MediaDownloader.percent(from: "FFPROG  42.5%") == 0.425)
         #expect(MediaDownloader.percent(from: "[download] 42%") == nil)

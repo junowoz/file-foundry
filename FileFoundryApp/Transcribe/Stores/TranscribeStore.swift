@@ -48,6 +48,8 @@ final class TranscribeStore: ObservableObject {
     /// False until the Keychain answered. The key loads after the library because macOS may hold the read
     /// behind an "allow access" prompt (every new ad-hoc build is a new signature).
     @Published private(set) var isKeyLoaded = false
+    /// A link that failed or was canceled, handed back to the link field so it can be tried again.
+    @Published var unfinishedLink: URL?
     /// Set when a flow needs the settings sheet (e.g. missing API key). The root view presents it.
     @Published var settingsRequested = false
 
@@ -380,6 +382,7 @@ final class TranscribeStore: ObservableObject {
             try fileManager.moveItem(at: file, to: audio)
             await createAndTranscribe(sourceURL: audio, suggestedTitle: MediaDownloader.title(of: file), existingDirectory: directory)
         } catch {
+            unfinishedLink = url
             if !Task.isCancelled, !(error is CancellationError) { alertMessage = error.localizedDescription }
         }
     }
@@ -692,6 +695,8 @@ final class TranscribeStore: ObservableObject {
             else {
                 if !isInsideLibrary(sourceURL) { fingerprint = FileFingerprint.capture(path: sourceURL.path) }
                 let info = await MediaProbe.probe(sourceURL)
+                // A cancelled probe reports "not media"; it must not fall through to copying the whole video.
+                try Task.checkCancellation()
                 if info.kind == .video {
                     // Only the sound is needed, and it uploads much faster: the library keeps a small MP3.
                     guard info.hasAudio else { throw ScribeMediaProcessor.MediaError.noAudio }
@@ -711,6 +716,7 @@ final class TranscribeStore: ObservableObject {
             let measuredDuration: Double
             if let duration { measuredDuration = duration }
             else { measuredDuration = await ScribeMediaProcessor.duration(of: localSource) }
+            try Task.checkCancellation()
             var meeting = Meeting(title: suggestedTitle, sourceURL: localSource, outputDirectory: directory, durationSeconds: measuredDuration,
                                   originalURL: localSource == sourceURL ? nil : sourceURL, originalFingerprint: fingerprint)
             var insertAt = 0
@@ -778,6 +784,9 @@ final class TranscribeStore: ObservableObject {
             }
             isBusy = false; activityText = ""
         } catch is CancellationError {
+            if let id = createdMeetingID, let current = meetings.first(where: { $0.id == id }), current.status != .failed {
+                update(id) { $0.markProcessingCancelled() }
+            }
             if createdMeetingID == nil, isNewDirectory { try? fileManager.removeItem(at: directory) }
             isBusy = false; activityText = ""
         } catch where Task.isCancelled || (error as? URLError)?.code == .cancelled {

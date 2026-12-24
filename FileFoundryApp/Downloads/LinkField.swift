@@ -5,6 +5,7 @@ import SwiftUI
 struct LinkField: View {
     var placeholder = "Paste a YouTube, Instagram, TikTok or X link"
     var actionTitle: String
+    var restore: Binding<URL?> = .constant(nil)
     var action: (URL) -> Void
 
     @State private var text = ""
@@ -25,6 +26,11 @@ struct LinkField: View {
                 .disabled(link == nil)
         }
         .controlSize(.large)
+        .onChange(of: restore.wrappedValue, initial: true) { _, url in
+            guard let url else { return }
+            if text.isEmpty { text = url.absoluteString }
+            restore.wrappedValue = nil
+        }
     }
 
     private func submit() {
