@@ -100,13 +100,12 @@ enum ProcessRunner {
         let errHandle = err.fileHandleForReading
         let tail = LineTail(limit: 14)
 
-        // Both pipes are drained continuously so a chatty child can never fill a pipe buffer and stall.
-        let outReader = Task.detached {
-            do { for try await line in outHandle.bytes.lines { onStdoutLine?(line) } } catch {}
-        }
-        let errReader = Task.detached {
-            do { for try await line in errHandle.bytes.lines { tail.append(line) } } catch {}
-        }
+        // Both pipes are drained at the same time, each on a thread of its own, so a chatty child can never fill a pipe
+        // buffer and stall. `FileHandle.bytes` can't do this: its blocking reads take turns, so a silent stderr held
+        // back stdout until yt-dlp filled it and stopped for good.
+        let readers = DispatchGroup()
+        read(outHandle, in: readers) { onStdoutLine?($0) }
+        read(errHandle, in: readers) { tail.append($0) }
 
         let status: Int32 = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
@@ -116,6 +115,9 @@ enum ProcessRunner {
                 }
                 do { try process.run() } catch {
                     process.terminationHandler = nil
+                    // Nothing will write, so closing our ends lets both readers finish.
+                    try? out.fileHandleForWriting.close()
+                    try? err.fileHandleForWriting.close()
                     continuation.resume(throwing: error)
                     return
                 }
@@ -125,9 +127,28 @@ enum ProcessRunner {
         } onCancel: {
             handle.cancel()
         }
-        await outReader.value
-        await errReader.value
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            readers.notify(queue: .global()) { continuation.resume() }
+        }
         return ProcessOutcome(status: status, cancelled: handle.isCancelled, stderrTail: tail.text)
+    }
+
+    /// Reads `handle` to its end and reports every non-empty line, split at "\n" or "\r".
+    private static func read(_ handle: FileHandle, in group: DispatchGroup, onLine: @escaping @Sendable (String) -> Void) {
+        group.enter()
+        Thread.detachNewThread {
+            defer { group.leave() }
+            var pending = Data()
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }
+                pending.append(chunk)
+                var lines = pending.split(omittingEmptySubsequences: false) { $0 == 0x0A || $0 == 0x0D }
+                pending = Data(lines.removeLast())
+                for line in lines where !line.isEmpty { onLine(String(decoding: line, as: UTF8.self)) }
+            }
+            if !pending.isEmpty { onLine(String(decoding: pending, as: UTF8.self)) }
+        }
     }
 }
 

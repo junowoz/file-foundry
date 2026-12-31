@@ -60,7 +60,7 @@ struct AppUpdateSheetView: View {
             await viewModel.checkForUpdates()
         }
         .alert("File Foundry is busy", isPresented: $blockedByWork) { Button("OK") {} } message: {
-            Text("Wait for the recording, transcription or conversion to finish, then choose Restart and Install.")
+            Text("Wait for the recording, transcription, conversion or download to finish, or cancel it, then choose Restart and Install.")
         }
         .onDisappear {
             if !viewModel.isBusy {
@@ -174,7 +174,7 @@ struct AppUpdateSheetView: View {
     }
 
     private func install(_ stagedUpdate: StagedAppUpdate) async {
-        // Installing quits the app, so it waits for a recording, a transcription or a conversion.
+        // Installing quits the app, so it waits for a recording, a transcription, a conversion or a download.
         guard !TranscribeStore.shared.hasWorkInProgress, !MediaModel.shared.queue.isBusy,
               !DownloaderModel.shared.isBusy else {
             blockedByWork = true
