@@ -10,6 +10,9 @@ struct MediaSettingsSection: View {
     var hardwareAvailable: Bool
     var preview: (plan: CompressionPlan, command: String)?
     var isLocked: Bool
+    /// The files "Join into one" would put together, in order. Empty when this kind can't be joined.
+    var joinOrder: [MediaItem] = []
+    var onMove: (UUID, Int) -> Void = { _, _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -151,6 +154,19 @@ struct MediaSettingsSection: View {
             }
             Text(".\(settings.convertPreset.fileExtension) · \(settings.convertPreset.detail)")
                 .font(.callout).foregroundStyle(.secondary)
+            if joinOrder.count > 1 { joinControls }
+        }
+    }
+
+    @ViewBuilder private var joinControls: some View {
+        Picker("Output", selection: $settings.joinFiles) {
+            Text("Separate files").tag(false)
+            Text("Join into one").tag(true)
+        }
+        .pickerStyle(.segmented).labelsHidden().padding(.top, 8)
+        if settings.joinFiles {
+            Text("Joined in this order:").font(.callout).foregroundStyle(.secondary)
+            JoinOrderList(urls: joinOrder.map(\.url)) { onMove(joinOrder[$0].id, $1) }
         }
     }
 

@@ -62,6 +62,29 @@ private final class FakeAssemblyAI: URLProtocol {
         #expect(try FileManager.default.contentsOfDirectory(atPath: meeting.outputDirectory).filter { $0.hasPrefix("source") } == ["source.mp3"])
     }
 
+    @Test(.enabled(if: ToolLocator.locate("ffmpeg") != nil))
+    func severalFilesBecomeOneTranscript() async throws {
+        let root = try PrivateTemp.make()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = [root.appending(path: "one.wav"), root.appending(path: "two.wav")]
+        for file in files {
+            let made = try await ProcessRunner.run(ToolLocator.locate("ffmpeg")!, ["-f", "lavfi", "-i", "sine=duration=2", file.path])
+            #expect(made.succeeded)
+        }
+        let store = makeStore(root.appending(path: "library"))
+        store.importJoined(files)
+        try await finish(store)
+
+        #expect(store.meetings.count == 1)
+        let meeting = try #require(store.meetings.first)
+        #expect(meeting.status == .completed, "\(meeting.errorMessage ?? "")")
+        #expect(meeting.title == "one + 1 more")
+        #expect(meeting.originalPath == nil)
+        let info = await MediaProbe.probe(URL(filePath: meeting.sourcePath))
+        #expect(info.audioCodec == "mp3" && abs(info.duration - 4) < 0.3)
+        #expect(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["FILE_FOUNDRY_LIVE_DOWNLOAD"] != nil))
     func liveLinkIsDownloadedAndTranscribed() async throws {
         let url = try #require(MediaDownloader.link(from: ProcessInfo.processInfo.environment["FILE_FOUNDRY_LIVE_DOWNLOAD"] ?? ""))

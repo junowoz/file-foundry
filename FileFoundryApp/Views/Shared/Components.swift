@@ -20,3 +20,27 @@ struct InlineMessage: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+
+/// Numbered files with arrows to change the order they are joined in.
+struct JoinOrderList: View {
+    var urls: [URL]
+    /// Index of the file and -1 (earlier) or +1 (later).
+    var onMove: (Int, Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(urls.enumerated()), id: \.element) { index, url in
+                HStack(spacing: 8) {
+                    Text("\(index + 1).").foregroundStyle(.secondary).monospacedDigit()
+                    Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Button { onMove(index, -1) } label: { Image(systemName: "chevron.up") }
+                        .disabled(index == 0).help("Move earlier").accessibilityLabel("Move \(url.lastPathComponent) earlier")
+                    Button { onMove(index, 1) } label: { Image(systemName: "chevron.down") }
+                        .disabled(index == urls.count - 1).help("Move later").accessibilityLabel("Move \(url.lastPathComponent) later")
+                }
+                .buttonStyle(.borderless).font(.callout)
+            }
+        }
+    }
+}
