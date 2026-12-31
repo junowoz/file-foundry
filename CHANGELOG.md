@@ -2,6 +2,13 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.9.2] - 2026-12-31
+
+### Fixed
+
+- A download no longer stops partway and stays on "Reading the link…".
+- The message that holds back an update now mentions downloads, and says they can be canceled.
+
 ## [1.9.1] - 2026-12-24
 
 ### Fixed
