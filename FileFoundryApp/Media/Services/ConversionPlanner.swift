@@ -148,6 +148,11 @@ enum ConverterPreset: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+struct JoinInput: Sendable {
+    var url: URL
+    var info: MediaInfo
+}
+
 enum ConversionPlanner {
     /// The MP3 conversion of Convert & Compress, made small for speech: mono, 64 kbps.
     static func speech(info: MediaInfo, input: URL, output: URL) -> CompressionPlan {
@@ -158,6 +163,40 @@ enum ConversionPlanner {
                 + ["-vn", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "64k", output.path],
             weight: 1)]
         return plan
+    }
+
+    /// One audio file made from the sound of several files, in the order given.
+    static func join(preset: ConverterPreset, inputs: [JoinInput], output: URL) -> CompressionPlan {
+        joinPlan(inputs: inputs, output: output, layout: "stereo", encode: preset.arguments,
+                 summary: "\(inputs.count) files joined into one \(preset.shortTitle) · \(preset.detail)", ext: preset.fileExtension)
+    }
+
+    /// The joined recording Transcribe uploads: mono, 64 kbps MP3, like `speech`.
+    static func joinedSpeech(inputs: [JoinInput], output: URL) -> CompressionPlan {
+        joinPlan(inputs: inputs, output: output, layout: "mono", encode: ["-vn", "-c:a", "libmp3lame", "-b:a", "64k"],
+                 summary: "\(inputs.count) files joined into one MP3", ext: "mp3")
+    }
+
+    private static func joinPlan(
+        inputs: [JoinInput], output: URL, layout: String, encode: [String], summary: String, ext: String
+    ) -> CompressionPlan {
+        // The concat filter needs every part in the same shape, so each one is resampled first. The first audio track
+        // of a video is used and its picture is ignored.
+        let parts = inputs.indices.map {
+            "[\($0):a:0]aformat=sample_rates=48000:channel_layouts=\(layout),asetpts=PTS-STARTPTS[a\($0)]"
+        }
+        let graph = parts.joined(separator: ";") + ";" + inputs.indices.map { "[a\($0)]" }.joined()
+            + "concat=n=\(inputs.count):v=0:a=1[joined]"
+        let arguments = FFmpegRunner.baseArguments + ["-n"] + inputs.flatMap { FFmpegRunner.inputArguments($0.url) }
+            + ["-filter_complex", graph, "-map", "[joined]"] + encode + [output.path]
+        let silent = inputs.first { !$0.info.hasAudio }
+        let duration = inputs.reduce(0) { $0 + $1.info.duration }
+        return CompressionPlan(
+            kind: .audio, summary: summary, outputExtension: ext,
+            steps: [CompressionStep(label: "Joining \(inputs.count) files", arguments: arguments, weight: 1)], notes: [],
+            problem: silent.map { "“\($0.url.lastPathComponent)” has no audio that can be read." },
+            imageTargetBytes: nil, targetBytes: nil, imageSettings: nil,
+            duration: duration > 0 ? duration : nil, decodedInput: nil)
     }
 
     static func make(preset: ConverterPreset, info: MediaInfo, input: URL, output: URL) -> CompressionPlan {

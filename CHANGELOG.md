@@ -2,6 +2,13 @@
 
 All notable changes to File Foundry will be documented in this file.
 
+## [1.10.0] - 2026-12-31
+
+### Added
+
+- Convert & Compress can join several audio files into one, in the order you choose.
+- Transcribe asks, when you add several audio or video files, whether to make one transcript per file or a single one from all of them.
+
 ## [1.9.1] - 2026-12-24
 
 ### Fixed

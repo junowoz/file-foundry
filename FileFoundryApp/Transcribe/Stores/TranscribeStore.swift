@@ -36,6 +36,9 @@ final class TranscribeStore: ObservableObject {
     private var didResumePending = false
     /// Files and links handed over before the library and the key were loaded, e.g. from the Downloader rack.
     private var earlyImports: [URL] = []
+    private var earlyJoins: [[URL]] = []
+    /// Several files handed over at once, waiting for "one transcript each" or "all in one". The root view asks.
+    @Published var pendingBatch: [URL] = []
     private let defaults: UserDefaults
     private let resumePending: Bool
     private var importTask: Task<Void, Never>?
@@ -103,6 +106,9 @@ final class TranscribeStore: ObservableObject {
             earlyImports = []
             importMedia(urls)
         }
+        let joins = earlyJoins
+        earlyJoins = []
+        joins.forEach(importJoined)
     }
 
     private func finishLoading() {
@@ -334,6 +340,68 @@ final class TranscribeStore: ObservableObject {
             return false
         }
         return true
+    }
+
+    /// What a drop or the file picker calls: links and single files start right away, several files ask first.
+    func requestImport(_ urls: [URL]) {
+        let links = urls.filter { !$0.isFileURL }
+        var files = urls.filter { $0.isFileURL && ScribeMediaProcessor.supports($0) }
+        let rejected = urls.filter { $0.isFileURL && !ScribeMediaProcessor.supports($0) }
+        links.forEach(importLink)
+        if !rejected.isEmpty { alertMessage = ScribeMediaProcessor.MediaError.unsupportedFormat.localizedDescription }
+        files.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        files.removeAll { pendingBatch.contains($0) }
+        if pendingBatch.isEmpty, files.count < 2 { importMedia(files) }
+        else if !isKeyLoaded || requireAPIKey() { pendingBatch += files }
+    }
+
+    /// Transcribes several audio or video files as one recording, in the order given.
+    func importJoined(_ urls: [URL]) {
+        guard urls.count > 1 else { importMedia(urls); return }
+        guard isKeyLoaded else { earlyJoins.append(urls); return }
+        guard requireAPIKey() else { return }
+        // A missing part would leave a hole in the transcript, so one bad file stops the whole set.
+        for url in urls {
+            do { try ScribeMediaProcessor.validateImport(url) }
+            catch { alertMessage = "\(url.lastPathComponent): \(error.localizedDescription)"; return }
+        }
+        enqueue { [weak self] in await self?.joinAndTranscribe(urls) }
+        if queuedCount > 0 { showNotice("\(urls.count) files added to the queue") }
+    }
+
+    private func joinAndTranscribe(_ urls: [URL]) async {
+        let title = "\(urls[0].deletingPathExtension().lastPathComponent) + \(urls.count - 1) more"
+        let directory = makeMeetingDirectory(title: title)
+        activityText = "Joining \(urls.count) files…"
+        let audio: URL
+        do {
+            var inputs: [JoinInput] = []
+            for url in urls {
+                inputs.append(JoinInput(url: url, info: await MediaProbe.probe(url)))
+                try Task.checkCancellation()
+            }
+            let temp = try PrivateTemp.make()
+            defer { try? fileManager.removeItem(at: temp) }
+            let plan = ConversionPlanner.joinedSpeech(inputs: inputs, output: MediaRunner.stagedURL(tempDir: temp, ext: "mp3"))
+            if let problem = plan.problem { throw ToolError.invalid(problem) }
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let result = try await MediaRunner.run(
+                plan: plan, originalBytes: urls.reduce(0) { $0 + MediaRunner.fileSize($1) }, input: urls[0],
+                output: directory.appending(path: "source.mp3"), tempDir: temp, handle: ProcessHandle()
+            ) { update in
+                guard let fraction = update.fraction, fraction > 0 else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.isBusy, self.activityText.hasPrefix("Joining") else { return }
+                    self.activityText = "Joining \(urls.count) files… \(Int(fraction * 100))%"
+                }
+            }
+            audio = result.outputURL
+        } catch {
+            try? fileManager.removeItem(at: directory)
+            if !Task.isCancelled, !(error is CancellationError) { alertMessage = error.localizedDescription }
+            return
+        }
+        await createAndTranscribe(sourceURL: audio, suggestedTitle: title, existingDirectory: directory)
     }
 
     func importMedia(_ url: URL) { importMedia([url]) }

@@ -119,6 +119,17 @@ struct MediaQueue: Equatable, Sendable {
         for i in items.indices where items[i].isActive { items[i].state = .ready }
     }
 
+    /// Moves a file one place earlier (-1) or later (+1) among the files of its own kind: the order they are joined in.
+    mutating func move(_ id: UUID, by offset: Int) {
+        guard let i = index(id) else { return }
+        let peers = items.indices.filter { items[$0].kind == items[i].kind && items[$0].state != .probing }
+        guard let position = peers.firstIndex(of: i), peers.indices.contains(position + offset) else { return }
+        items.swapAt(i, peers[position + offset])
+    }
+
+    /// The files of `kind` that are not finished yet, in list order.
+    func unfinished(of kind: ContentKind) -> [MediaItem] { items(of: kind).filter { !$0.isFinished || isFailed($0) } }
+
     mutating func remove(_ id: UUID) { items.removeAll { $0.id == id } }
 
     mutating func clearFinished() { items.removeAll { $0.isFinished } }

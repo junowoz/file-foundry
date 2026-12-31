@@ -48,6 +48,10 @@ struct KindSettings: Equatable, Sendable {
     var maxDimensionText = ""
     // Convert
     var convertPreset: ConverterPreset
+    /// Audio conversions only: one file made of all of them, instead of one result per file.
+    var joinFiles = false
+
+    var joins: Bool { joinFiles && action == .convert }
 
     init(info: MediaInfo, originalBytes: Int) {
         action = MediaActions.defaultAction(for: info)

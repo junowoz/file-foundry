@@ -10,6 +10,8 @@ struct CompressionResult: Equatable, Sendable {
     var originalBytes: Int
     var newBytes: Int
     var targetBytes: Int?
+    /// How many files went into this result; more than one when they were joined.
+    var joinedFiles = 1
 
     var percentSmaller: Int {
         guard originalBytes > 0, newBytes < originalBytes else { return 0 }
