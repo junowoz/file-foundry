@@ -108,7 +108,9 @@ struct MediaToolView: View {
                     kind: kind, count: model.queue.items(of: kind).count, settings: model.binding(for: kind),
                     presets: model.convertPresets(for: kind), webpAvailable: model.webpAvailable,
                     hardwareAvailable: model.hardwareAvailable(codec: model.binding(for: kind).wrappedValue.codec),
-                    preview: model.preview(for: kind), isLocked: model.queue.isBusy)
+                    preview: model.preview(for: kind), isLocked: model.queue.isBusy,
+                    joinOrder: kind == .audio ? model.queue.unfinished(of: .audio) : [],
+                    onMove: { model.move($0, by: $1) })
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }
             if model.queue.isProbing { Text("Reading files…").foregroundStyle(.secondary) }
@@ -151,6 +153,7 @@ struct MediaToolView: View {
     private var startTitle: String {
         let n = model.queue.startableCount
         let kinds = model.queue.kinds
+        if model.willJoinAudio, kinds == [.audio] { return "Join \(n) files" }
         if n > 1 { return "Start \(n) files" }
         if kinds.count == 1, let action = model.settings[kinds[0]]?.action { return action.buttonTitle }
         return "Start"

@@ -39,7 +39,12 @@ struct MediaRowView: View {
     @ViewBuilder private var subtitle: some View {
         switch item.state {
         case .probing: Text("Reading…")
-        case .done(let result): Text("\(ByteFormat.string(result.originalBytes)) → \(ByteFormat.string(result.newBytes))")
+        case .done(let result):
+            if result.joinedFiles > 1 {
+                Text("Joined into \(result.outputURL.lastPathComponent) · \(ByteFormat.string(result.newBytes))")
+            } else {
+                Text("\(ByteFormat.string(result.originalBytes)) → \(ByteFormat.string(result.newBytes))")
+            }
         default: Text("\(Self.kindLabel(item)) · \(ByteFormat.string(item.originalBytes))")
         }
     }
@@ -78,7 +83,9 @@ struct MediaRowView: View {
 
     private func badge(for result: CompressionResult) -> some View {
         Group {
-            if result.percentSmaller > 0 {
+            if result.joinedFiles > 1 {
+                Text("Joined").foregroundStyle(.secondary)
+            } else if result.percentSmaller > 0 {
                 Text("\(result.percentSmaller)% smaller").foregroundStyle(.green)
             } else if result.newBytes > result.originalBytes, result.originalBytes > 0 {
                 let more = Int((Double(result.newBytes - result.originalBytes) / Double(result.originalBytes) * 100).rounded())

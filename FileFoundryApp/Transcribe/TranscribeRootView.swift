@@ -46,7 +46,7 @@ struct TranscribeRootView: View {
                     VStack(spacing: RackLayout.l) {
                         Image(systemName: "arrow.down.doc").font(.system(size: 48))
                         Text("Drop to transcribe").font(.title2.bold())
-                        Text("Files and video links are queued one at a time.")
+                        Text("Drop several files to transcribe them separately or as one.")
                     }
                 }.padding(RackLayout.m).allowsHitTesting(false).transition(.opacity)
             }
@@ -54,7 +54,7 @@ struct TranscribeRootView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isDropTarget)
         .dropDestination(for: URL.self) { urls, _ in
             guard !urls.isEmpty else { return false }
-            store.importMedia(urls)
+            store.requestImport(urls)
             return true
         } isTargeted: { isDropTarget = $0 }
         .overlay(alignment: .bottom) { toastLayer }
@@ -69,6 +69,10 @@ struct TranscribeRootView: View {
                     .help("Account, transcription and library")
             }
         }
+        .sheet(isPresented: Binding(
+            get: { !store.pendingBatch.isEmpty },
+            set: { if !$0 { store.pendingBatch = [] } }
+        )) { ScribeBatchImportView(store: store) }
         .sheet(isPresented: $showRecorder) { ScribeRecordingSetupView(store: store, isPresented: $showRecorder) }
         .sheet(isPresented: $showSettings) { TranscribeSettingsView(store: store, isPresented: $showSettings) }
         .onReceive(NotificationCenter.default.publisher(for: .transcribeImportMedia)) { _ in chooseMedia() }
@@ -141,14 +145,14 @@ struct TranscribeRootView: View {
     private func chooseMedia() {
         let panel = NSOpenPanel()
         panel.title = "Import Audio or Video"
-        panel.message = "Choose one or more files. They are transcribed in order."
+        panel.message = "Choose one or more files. With several, you pick separate transcripts or one."
         panel.prompt = "Import"
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = ScribeMediaProcessor.supportedContentTypes
         // A sheet keeps the window and its tasks alive; an app-modal panel froze the rack while open.
         panel.presentAsSheet { ok in
-            if ok { store.importMedia(panel.urls) }
+            if ok { store.requestImport(panel.urls) }
         }
     }
 }

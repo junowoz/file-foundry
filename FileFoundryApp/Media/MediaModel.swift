@@ -31,7 +31,10 @@ final class MediaModel {
 
     /// Adds files and probes them, at most `probeLimit` at a time, off the main actor.
     func add(_ urls: [URL]) {
-        let added = queue.add(urls.filter { FileManager.default.fileExists(atPath: $0.path) })
+        // A drop reports files in no reliable order; by name ("Audio 2" before "Audio 10") is what joining expects.
+        let found = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let added = queue.add(found)
         guard !added.isEmpty else { return }
         let limit = probeLimit
         Task { [weak self] in
@@ -69,6 +72,14 @@ final class MediaModel {
 
     func clearFinished() { queue.clearFinished() }
 
+    func move(_ id: UUID, by offset: Int) {
+        guard !queue.isBusy else { return }
+        queue.move(id, by: offset)
+    }
+
+    /// True when the next Start makes one file out of the audio files.
+    var willJoinAudio: Bool { settings[.audio]?.joins == true && queue.unfinished(of: .audio).count > 1 }
+
     func removeAll() {
         cancel()
         queue.removeAll()
@@ -96,13 +107,20 @@ final class MediaModel {
     func preview(for kind: ContentKind) -> (plan: CompressionPlan, command: String)? {
         guard let item = queue.items(of: kind).first, let s = settings[kind] else { return nil }
         let placeholder = item.url.deletingLastPathComponent().appendingPathComponent("preview")
-        var plan = MediaJobPlanner.plan(
-            settings: s, info: item.info, originalBytes: item.originalBytes, input: item.url, output: placeholder,
-            passLog: "<pass-log>", capabilities: capabilities)
-        let output = MediaJobPlanner.outputURL(for: item.url, plan: plan, action: s.action, directory: outputDirectory)
-        plan = MediaJobPlanner.plan(
-            settings: s, info: item.info, originalBytes: item.originalBytes, input: item.url, output: output,
-            passLog: "<pass-log>", capabilities: capabilities)
+        var plan: CompressionPlan
+        let parts = queue.unfinished(of: kind)
+        if kind == .audio, willJoinAudio, let first = parts.first {
+            let output = joinedOutputURL(first: first.url, ext: s.convertPreset.fileExtension)
+            plan = ConversionPlanner.join(preset: s.convertPreset, inputs: joinInputs(parts), output: output)
+        } else {
+            plan = MediaJobPlanner.plan(
+                settings: s, info: item.info, originalBytes: item.originalBytes, input: item.url, output: placeholder,
+                passLog: "<pass-log>", capabilities: capabilities)
+            let output = MediaJobPlanner.outputURL(for: item.url, plan: plan, action: s.action, directory: outputDirectory)
+            plan = MediaJobPlanner.plan(
+                settings: s, info: item.info, originalBytes: item.originalBytes, input: item.url, output: output,
+                passLog: "<pass-log>", capabilities: capabilities)
+        }
         let command: String
         if plan.usesZip {
             command = ""
@@ -150,8 +168,56 @@ final class MediaModel {
         queue.cancelAll()
     }
 
+    private func joinInputs(_ items: [MediaItem]) -> [JoinInput] {
+        items.map { JoinInput(url: $0.url, info: $0.info) }
+    }
+
+    private func joinedOutputURL(first: URL, ext: String) -> URL {
+        OutputNaming.uniqueURL(
+            directory: outputDirectory ?? first.deletingLastPathComponent(),
+            baseName: first.deletingPathExtension().lastPathComponent, suffix: "joined", ext: ext)
+    }
+
+    /// Every queued audio file becomes one. They share the progress bar and the result.
+    private func runJoin(_ items: [MediaItem], settings s: KindSettings) async {
+        let ids = items.map(\.id)
+        func failAll(_ message: String) { for id in ids { queue.fail(id, message: message) } }
+        let tempDir: URL
+        do { tempDir = try PrivateTemp.make() } catch { failAll(error.localizedDescription); return }
+        let output = joinedOutputURL(first: items[0].url, ext: s.convertPreset.fileExtension)
+        let plan = ConversionPlanner.join(
+            preset: s.convertPreset, inputs: joinInputs(items),
+            output: MediaRunner.stagedURL(tempDir: tempDir, ext: s.convertPreset.fileExtension))
+        if let problem = plan.problem {
+            try? FileManager.default.removeItem(at: tempDir)
+            failAll(problem); return
+        }
+        handle = ProcessHandle()
+        let handle = self.handle
+        startedAt = Date()
+        for id in ids { queue.markRunning(id, label: plan.steps[0].label) }
+        do {
+            var result = try await MediaRunner.run(
+                plan: plan, originalBytes: items.reduce(0) { $0 + $1.originalBytes }, input: items[0].url, output: output,
+                tempDir: tempDir, handle: handle
+            ) { update in
+                Task { @MainActor in for id in ids { self.apply(id, update) } }
+            }
+            result.joinedFiles = ids.count
+            for id in ids { queue.finish(id, result: result) }
+        } catch is CancellationError {
+            // cancel() already returned every active item to ready.
+        } catch {
+            failAll(error.localizedDescription)
+        }
+    }
+
     private func run(_ item: MediaItem) async {
         let id = item.id
+        if item.kind == .audio, let s = settings[.audio], s.joins {
+            let queued = queue.items(of: .audio).filter(\.isQueued)
+            if queued.count > 1 { await runJoin(queued, settings: s); return }
+        }
         guard let s = settings[item.kind] else { queue.fail(id, message: "Missing settings."); return }
         let tempDir: URL
         do { tempDir = try PrivateTemp.make() } catch { queue.fail(id, message: error.localizedDescription); return }
